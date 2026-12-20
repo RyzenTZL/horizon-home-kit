@@ -3,7 +3,6 @@ package com.horizon.home;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.role.RoleManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -13,7 +12,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
@@ -307,16 +305,12 @@ public class SettingsActivity extends Activity {
                     .show();
             return;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            RoleManager roles = getSystemService(RoleManager.class);
-            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
-                try {
-                    startActivity(roles.createRequestRoleIntent(RoleManager.ROLE_HOME));
-                    return;
-                } catch (ActivityNotFoundException | SecurityException e) {
-                    Log.w("HorizonSettings", "Home app role picker unavailable", e);
-                }
-            }
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        try {
+            startActivity(Intent.createChooser(home, "Choose default Home app"));
+            return;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Log.w("HorizonSettings", "Home app chooser unavailable", e);
         }
         if (Apps.start(this, new Intent(Settings.ACTION_HOME_SETTINGS))) return;
         if (Apps.start(this, new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))) return;
