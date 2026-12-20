@@ -87,8 +87,8 @@ final class YouTube {
         }
 
         String heroArt() {
+            if (!TextUtils.isEmpty(videoId)) return "https://i.ytimg.com/vi/" + videoId + "/maxresdefault.jpg";
             if (!TextUtils.isEmpty(art)) return art;
-            if (!TextUtils.isEmpty(videoId)) return "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg";
             return thumb;
         }
 
@@ -537,13 +537,12 @@ final class YouTube {
 
     private static String videoDuration(long durationMs) {
         if (durationMs <= 0) return "";
-        long seconds = durationMs / 1000L;
-        long hours = seconds / 3600L;
-        long minutes = (seconds / 60L) % 60L;
-        long remain = seconds % 60L;
-        return hours > 0
-                ? String.format(Locale.US, "%d:%02d:%02d", hours, minutes, remain)
-                : String.format(Locale.US, "%d:%02d", seconds / 60L, remain);
+        long minutes = (durationMs + 30_000L) / 60_000L;
+        if (minutes < 60) return minutes + (minutes == 1 ? " min" : " mins");
+        long hours = minutes / 60L;
+        long remainingMinutes = minutes % 60L;
+        return hours + (hours == 1 ? " hr" : " hrs")
+                + (remainingMinutes == 0 ? "" : " " + remainingMinutes + " mins");
     }
 
     private static String resolveChannelId(Context c, String raw) {
@@ -638,7 +637,7 @@ final class YouTube {
                                 cur.channel = !TextUtils.isEmpty(feedTitle) ? feedTitle : fallbackLabel;
                             }
                             cur.thumb = "https://i.ytimg.com/vi/" + cur.videoId + "/mqdefault.jpg";
-                            cur.art = "https://i.ytimg.com/vi/" + cur.videoId + "/hqdefault.jpg";
+                            cur.art = "https://i.ytimg.com/vi/" + cur.videoId + "/maxresdefault.jpg";
                             cur.rowName = "Subscription";
                             cur.fromRss = true;
                             out.add(cur);

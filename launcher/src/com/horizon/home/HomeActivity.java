@@ -764,9 +764,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         hero.addView(heroLogo, lp(U.WRAP, U.WRAP, 0, 6, 0, 0));
         heroTitle = V.text(this, "", 36, 800, V.TEXT);
         heroTitle.setLetterSpacing(-0.03f);
-        heroTitle.setMaxLines(2);
-        heroTitle.setEllipsize(TextUtils.TruncateAt.END);
-        heroTitle.setLineSpacing(0, 0.94f);
+        heroTitle.setSingleLine(true);
+        heroTitle.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+        heroTitle.setMarqueeRepeatLimit(-1);
+        heroTitle.setSelected(true);
         heroTitle.setMaxWidth(V.dp(560));
         hero.addView(heroTitle, lp(U.WRAP, U.WRAP, 0, 4, 0, 0));
         heroLine = V.text(this, "", 13, 400, U.alpha(V.TEXT, 0.85f));
@@ -812,7 +813,6 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             heroLabel.setTextColor(V.accent());
             heroTitle.setText(title);
             heroTitle.setTextSize(youtubeHero ? 32 : 36);
-            heroTitle.setMaxLines(youtubeHero ? 1 : 2);
             heroTitle.setVisibility(View.VISIBLE);
             heroLogo.setVisibility(View.GONE);
             heroLogo.setImageDrawable(null);
@@ -843,19 +843,30 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             U.MAIN.postDelayed(() -> {
                 if (token != heroToken) return;
                 Img.load(this, art, WALL_W, bm -> {
-                    if (token != heroToken || bm == null) return;
-                    if (wall != null) {
-                        wall.show(bm);
-                        if (root.getBackground() != null) root.setBackground(null); // the picture covers the screen now
-                    }
-                    if (artMode() && prefs.getBoolean("art_colours", true)) {
-                        U.IO.execute(() -> {
-                            final Integer c = ArtColor.extract(bm);
-                            U.MAIN.postDelayed(() -> { if (token == heroToken) setAccent(c); }, 750);
+                    if (token != heroToken) return;
+                    if (art.endsWith("/maxresdefault.jpg") && (bm == null || bm.getWidth() < 640)) {
+                        Img.load(this, art.replace("/maxresdefault.jpg", "/hqdefault.jpg"), WALL_W, fallback -> {
+                            if (token == heroToken && fallback != null) showHeroBackdrop(token, fallback);
                         });
+                    } else if (bm != null) {
+                        showHeroBackdrop(token, bm);
                     }
                 });
             }, first ? 0 : 420);
+        }
+    }
+
+    private void showHeroBackdrop(int token, Bitmap bitmap) {
+        if (token != heroToken) return;
+        if (wall != null) {
+            wall.show(bitmap);
+            if (root.getBackground() != null) root.setBackground(null);
+        }
+        if (artMode() && prefs.getBoolean("art_colours", true)) {
+            U.IO.execute(() -> {
+                final Integer c = ArtColor.extract(bitmap);
+                U.MAIN.postDelayed(() -> { if (token == heroToken) setAccent(c); }, 750);
+            });
         }
     }
 
