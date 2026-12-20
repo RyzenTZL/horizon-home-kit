@@ -1052,7 +1052,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         cwTonight.setText((hour >= 17 || hour < 3) && queued >= 10 ? "\u00b7  Tonight \u00b7 about " + Nuvio.duration(queued * 60000L) + " to catch up" : "");
     }
 
-    // --- YouTube / TizenTube Cobalt (RSS subscriptions + TV Provider recommendations)
+    // --- YouTube / TizenTube Cobalt (subscription uploads by default; optional TV recommendations)
 
     private void fillYouTube() {
         if (ytRow == null || ytBlock == null) return;
@@ -1078,6 +1078,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         ytMeta.setText("");
 
         if (ytItems.isEmpty()) {
+            boolean needsSetup = yt == null || (yt.channelsConfigured == 0 && yt.tvCount == 0);
+            String emptyTitle = needsSetup ? "Set up YouTube & TizenTube"
+                    : yt.metadataFailed > 0 ? "Couldn't verify YouTube videos" : "No new videos to show";
+            String emptySubtitle = needsSetup ? "Add subscribed channels or import subscriptions.csv"
+                    : yt.metadataFailed > 0 ? "Connect to YouTube to check video details"
+                    : yt.shortsFiltered > 0 ? "Shorts are filtered out" : "Check back when channels upload";
             LinearLayout p = V.pill(this, 48, 6, 16);
             FrameLayout dot = new FrameLayout(this);
             dot.setBackground(V.shape(0x2EFF3B30, 18, 0));
@@ -1086,8 +1092,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             dot.addView(pl, U.flp(V.dp(13), V.dp(13), Gravity.CENTER));
             p.addView(dot, new LinearLayout.LayoutParams(V.dp(36), V.dp(36)));
             LinearLayout tx = U.col(this);
-            TextView t = V.text(this, "Set up YouTube & TizenTube", 11.5f, 700, V.TEXT);
-            TextView s = V.dim(V.text(this, "Add subscribed channels or import subscriptions.csv", 9, 500, V.TEXT), 0.72f);
+            TextView t = V.text(this, emptyTitle, 11.5f, 700, V.TEXT);
+            TextView s = V.dim(V.text(this, emptySubtitle, 9, 500, V.TEXT), 0.72f);
             int tw = (int) Math.ceil(Math.max(t.getPaint().measureText(t.getText().toString()),
                     s.getPaint().measureText(s.getText().toString()))) + V.dp(2);
             tx.addView(t, new LinearLayout.LayoutParams(tw, U.WRAP));
@@ -1096,8 +1102,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             final float r = 24;
             p.setOnFocusChangeListener((v, has) -> {
                 V.stylePill(p, has, r, null);
-                if (has) setHero("yt:setup", player, "New from YouTube", null,
-                        "Add channels in Settings (RSS, no login needed) or read SmartTube / YouTube TV rows", 0, null, null);
+                if (has) setHero("yt:setup", player, emptyTitle, null, emptySubtitle, 0, null, null);
             });
             p.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
             addToRow(ytRow, p);
@@ -1143,11 +1148,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private void showVideo(YouTube.Video v, String player) {
         String label = player + (v.fromRss ? " \u00b7 Subscription" : " \u00b7 Recommended");
-        String line = v.subLine();
-        if (!TextUtils.isEmpty(v.desc) && !v.desc.equals(v.channel)) {
-            line = line + "  \u00b7  " + v.desc.replace('\n', ' ');
-        }
-        setHero(v.key(), label, v.title, null, line, 0, null, v.heroArt());
+        setHero(v.key(), label, v.title, null, v.subLine(), 0, null, v.heroArt());
     }
 
     private void videoMenu(final YouTube.Video v) {

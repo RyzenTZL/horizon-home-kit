@@ -9,6 +9,8 @@ import android.text.TextUtils;
 import android.util.Log;
 import android.util.Xml;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.xmlpull.v1.XmlPullParser;
 
 import java.io.BufferedReader;
@@ -40,6 +42,7 @@ import java.util.regex.Pattern;
  * Combines two zero-login sources:
  *  1) Public YouTube channel Atom RSS feeds (for new uploads from subscribed channels),
  *     configurable by channel ID (UC...), @handle, channel URL, or Google Takeout CSV.
+ *     Video metadata is checked to exclude Shorts and provide runtimes.
  *  2) Android TV PreviewPrograms published by SmartTube, official YouTube TV, or
  *     TizenTube Cobalt (including bridge apps like TubeRows).
  *
@@ -69,7 +72,7 @@ final class YouTube {
         String sourcePkg;
         String intentUri;
         String rowName;
-        long publishedMs;
+        long publishedMs, durationMs;
         boolean fromRss;
 
         String key() {
@@ -92,15 +95,26 @@ final class YouTube {
         String subLine() {
             StringBuilder sb = new StringBuilder();
             if (!TextUtils.isEmpty(channel)) sb.append(channel);
-            String age = ago(publishedMs);
-            if (!TextUtils.isEmpty(age)) {
-                if (sb.length() > 0) sb.append(" · ");
-                sb.append(age);
-            } else if (!TextUtils.isEmpty(rowName)) {
+            else if (!TextUtils.isEmpty(rowName)) {
                 if (sb.length() > 0) sb.append(" · ");
                 sb.append(rowName);
             }
+            String duration = videoDuration(durationMs);
+            if (!TextUtils.isEmpty(duration)) {
+                if (sb.length() > 0) sb.append(" · ");
+                sb.append(duration);
+            }
             return sb.length() > 0 ? sb.toString() : (fromRss ? "Subscription" : "Recommended");
+        }
+    }
+
+    private static final class VideoMetadata {
+        final boolean isShort;
+        final long durationMs;
+
+        VideoMetadata(boolean isShort, long durationMs) {
+            this.isShort = isShort;
+            this.durationMs = durationMs;
         }
     }
 
@@ -110,6 +124,8 @@ final class YouTube {
         int tvCount;
         int channelsConfigured;
         int channelsFailed;
+        int shortsFiltered;
+        int metadataFailed;
     }
 
     static final class ChannelEntry {
@@ -123,7 +139,7 @@ final class YouTube {
     private YouTube() {}
 
     static String sourceMode(Context c) {
-        return U.prefs(c).getString(U.P_YT_SOURCE, "both");
+        return U.prefs(c).getString(U.P_YT_SOURCE, "rss");
     }
 
     static String playerPref(Context c) {
@@ -185,25 +201,67 @@ final class YouTube {
     static int importFile(Context c, String path) {
         if (TextUtils.isEmpty(path)) return 0;
         File f = new File(path.trim());
-        if (!f.exists() || !f.canRead()) return 0;
-        List<ChannelEntry> list = channels(c);
-        Set<String> seen = new HashSet<>();
-        for (ChannelEntry e : list) seen.add(e.raw);
+        if (!f.exists() || !f.canRead()) {
+            Log.w(TAG, "Import file is missing or unreadable: " + path);
+            return 0;
+        }
+        try (InputStream in = new FileInputStream(f)) {
+            return importStream(c, in, path);
+        } catch (Exception e) {
+            Log.w(TAG, "Opening import file: " + path, e);
+            return 0;
+        }
+    }
+
+    static int importFile(Context c, Uri uri) {
+        if (uri == null) return 0;
+        try (InputStream in = c.getContentResolver().openInputStream(uri)) {
+            if (in == null) {
+                Log.w(TAG, "Could not open selected subscriptions file");
+                return 0;
+            }
+            return importStream(c, in, "selected subscriptions file");
+        } catch (Exception e) {
+            Log.w(TAG, "Opening selected subscriptions file", e);
+            return 0;
+        }
+    }
+
+    private static int importStream(Context c, InputStream in, String source) {
         int added = 0;
-        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"))) {
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(in, "UTF-8"))) {
+            List<ChannelEntry> list = channels(c);
+            Set<String> seen = new HashSet<>();
+            for (ChannelEntry e : list) seen.add(e.raw);
             String line;
             boolean first = true;
             while ((line = br.readLine()) != null) {
                 String s = line.trim();
+                if (first && s.startsWith("\uFEFF")) s = s.substring(1).trim();
                 if (s.isEmpty() || s.startsWith("#")) continue;
-                if (first && s.toLowerCase(Locale.ROOT).startsWith("channel id")) { first = false; continue; }
+                String[] parts = s.contains(",") ? parseCsvLine(s) : new String[] {s};
+                if (first && parts[0].replace("\"", "").trim().toLowerCase(Locale.ROOT).startsWith("channel id")) {
+                    first = false;
+                    continue;
+                }
                 first = false;
                 String id = null, title = null;
                 Matcher m = P_UC.matcher(s);
-                if (m.find() && s.contains(",")) {
+                if (m.find()) {
                     id = m.group(1);
-                    String[] parts = parseCsvLine(s);
                     if (parts.length >= 3 && !TextUtils.isEmpty(parts[2])) title = parts[2].trim();
+                } else if (parts.length > 1) {
+                    for (String part : parts) {
+                        String candidate = part.trim();
+                        String lower = candidate.toLowerCase(Locale.ROOT);
+                        if (candidate.startsWith("@") || lower.contains("youtube.com/")) {
+                            id = candidate;
+                            break;
+                        }
+                    }
+                    if (id != null && !TextUtils.isEmpty(parts[parts.length - 1])) {
+                        title = parts[parts.length - 1].trim();
+                    }
                 } else {
                     id = s;
                 }
@@ -212,10 +270,11 @@ final class YouTube {
                     added++;
                 }
             }
-        } catch (Throwable t) {
-            Log.w(TAG, "importFile " + path, t);
+            if (added > 0) saveChannels(c, list);
+        } catch (Exception e) {
+            Log.w(TAG, "Reading " + source, e);
+            return 0;
         }
-        if (added > 0) saveChannels(c, list);
         return added;
     }
 
@@ -267,17 +326,35 @@ final class YouTube {
             r.tvCount = tvVideos.size();
         }
 
-        // Merge with RSS subscriptions first (newest uploads), then TV provider recommendations/rows.
-        Map<String, Video> merged = new LinkedHashMap<>();
+        // Keep subscription uploads ahead of optional TV provider recommendations.
+        Map<String, Video> candidates = new LinkedHashMap<>();
         for (Video v : rssVideos) {
-            if (merged.size() >= MAX_TOTAL) break;
-            if (!merged.containsKey(v.key())) merged.put(v.key(), v);
+            if (!candidates.containsKey(v.key())) candidates.put(v.key(), v);
         }
         for (Video v : tvVideos) {
-            if (merged.size() >= MAX_TOTAL) break;
-            if (!merged.containsKey(v.key())) merged.put(v.key(), v);
+            if (!candidates.containsKey(v.key())) candidates.put(v.key(), v);
         }
-        r.videos.addAll(merged.values());
+
+        for (Video v : candidates.values()) {
+            if (r.videos.size() >= MAX_TOTAL) break;
+            if (TextUtils.isEmpty(v.videoId)) {
+                Log.w(TAG, "Skipping video without an ID; unable to verify whether it is a Short");
+                r.metadataFailed++;
+                continue;
+            }
+            VideoMetadata metadata = fetchVideoMetadata(c, v.videoId);
+            if (metadata == null) {
+                Log.w(TAG, "Skipping video with unavailable metadata: " + v.videoId);
+                r.metadataFailed++;
+                continue;
+            }
+            if (metadata.isShort) {
+                r.shortsFiltered++;
+                continue;
+            }
+            v.durationMs = metadata.durationMs;
+            r.videos.add(v);
+        }
         return r;
     }
 
@@ -300,6 +377,7 @@ final class YouTube {
             v.sourcePkg = it.pkg;
             v.intentUri = it.intentUri;
             v.fromRss = false;
+            v.durationMs = it.durationMs;
             if (isTt) tt.add(v);
             else if (isSt) st.add(v);
             else yt.add(v);
@@ -323,6 +401,149 @@ final class YouTube {
         m = P_VID_PATH.matcher(uri);
         if (m.find()) return m.group(1);
         return null;
+    }
+
+    private static VideoMetadata fetchVideoMetadata(Context c, String videoId) {
+        File cache = null;
+        try {
+            cache = Img.file(c, "yt_video_meta:" + videoId);
+            if (cache.exists()) {
+                String[] parts = readFile(cache).trim().split("\\|");
+                if (parts.length == 2 && ("short".equals(parts[0]) || "video".equals(parts[0]))) {
+                    return new VideoMetadata("short".equals(parts[0]), parseLong(parts[1]));
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Reading video metadata cache: " + videoId, e);
+        }
+
+        String html = httpGet("https://www.youtube.com/watch?v=" + Uri.encode(videoId), 5000, 8000);
+        JSONObject response = playerResponseFor(html, videoId);
+        if (response == null) return null;
+        try {
+            JSONObject details = response.optJSONObject("videoDetails");
+            if (details == null) return null;
+            long seconds = parseLong(details.optString("lengthSeconds"));
+            JSONObject microformat = response.optJSONObject("microformat");
+            JSONObject overlays = response.optJSONObject("playerOverlays");
+            boolean isShort = containsTrueShortsFlag(details)
+                    || containsTrueShortsFlag(microformat)
+                    || containsShortsPlayer(overlays);
+            VideoMetadata metadata = new VideoMetadata(isShort, seconds * 1000L);
+            if (cache != null) {
+                try (FileOutputStream os = new FileOutputStream(cache)) {
+                    os.write(((isShort ? "short" : "video") + "|" + metadata.durationMs).getBytes("UTF-8"));
+                } catch (Exception e) {
+                    Log.w(TAG, "Saving video metadata cache: " + videoId, e);
+                }
+            }
+            return metadata;
+        } catch (Exception e) {
+            Log.w(TAG, "Parsing video metadata: " + videoId, e);
+            return null;
+        }
+    }
+
+    private static JSONObject playerResponseFor(String html, String videoId) {
+        if (TextUtils.isEmpty(html)) return null;
+        String marker = "ytInitialPlayerResponse";
+        int searchAt = 0;
+        org.json.JSONException parseFailure = null;
+        while (searchAt < html.length()) {
+            int markerAt = html.indexOf(marker, searchAt);
+            if (markerAt < 0) break;
+            String json = jsonObjectAfter(html, markerAt + marker.length());
+            if (json != null) {
+                try {
+                    JSONObject response = new JSONObject(json);
+                    JSONObject details = response.optJSONObject("videoDetails");
+                    if (details != null && videoId.equals(details.optString("videoId"))) return response;
+                } catch (org.json.JSONException e) {
+                    parseFailure = e;
+                }
+            }
+            searchAt = markerAt + marker.length();
+        }
+        if (parseFailure != null) Log.w(TAG, "Parsing YouTube player response: " + videoId, parseFailure);
+        return null;
+    }
+
+    private static String jsonObjectAfter(String source, int startAt) {
+        int start = source.indexOf('{', startAt);
+        if (start < 0) return null;
+        int depth = 0;
+        boolean quoted = false, escaped = false;
+        for (int i = start; i < source.length(); i++) {
+            char ch = source.charAt(i);
+            if (quoted) {
+                if (escaped) escaped = false;
+                else if (ch == '\\') escaped = true;
+                else if (ch == '"') quoted = false;
+            } else if (ch == '"') {
+                quoted = true;
+            } else if (ch == '{') {
+                depth++;
+            } else if (ch == '}' && --depth == 0) {
+                return source.substring(start, i + 1);
+            }
+        }
+        return null;
+    }
+
+    private static boolean containsTrueShortsFlag(Object value) {
+        if (value instanceof JSONObject) {
+            JSONObject object = (JSONObject) value;
+            java.util.Iterator<String> keys = object.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                Object child = object.opt(key);
+                if ("isShortsEligible".equals(key) && Boolean.TRUE.equals(child)) return true;
+                if (containsTrueShortsFlag(child)) return true;
+            }
+        } else if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            for (int i = 0; i < array.length(); i++) {
+                if (containsTrueShortsFlag(array.opt(i))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsShortsPlayer(Object value) {
+        if (value instanceof JSONObject) {
+            JSONObject object = (JSONObject) value;
+            java.util.Iterator<String> keys = object.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                if ("reelPlayerOverlayRenderer".equals(key) || "reelWatchSequenceRenderer".equals(key)) return true;
+                if (containsShortsPlayer(object.opt(key))) return true;
+            }
+        } else if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            for (int i = 0; i < array.length(); i++) {
+                if (containsShortsPlayer(array.opt(i))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static long parseLong(String value) {
+        try {
+            return Long.parseLong(value);
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    private static String videoDuration(long durationMs) {
+        if (durationMs <= 0) return "";
+        long seconds = durationMs / 1000L;
+        long hours = seconds / 3600L;
+        long minutes = (seconds / 60L) % 60L;
+        long remain = seconds % 60L;
+        return hours > 0
+                ? String.format(Locale.US, "%d:%02d:%02d", hours, minutes, remain)
+                : String.format(Locale.US, "%d:%02d", seconds / 60L, remain);
     }
 
     private static String resolveChannelId(Context c, String raw) {
@@ -450,21 +671,6 @@ final class YouTube {
         return 0L;
     }
 
-    static String ago(long ms) {
-        if (ms <= 0) return "";
-        long diff = Math.max(0, System.currentTimeMillis() - ms) / 1000L;
-        if (diff < 60) return "Just now";
-        long mins = diff / 60L;
-        if (mins < 60) return mins + "m ago";
-        long hrs = mins / 60L;
-        if (hrs < 24) return hrs + "h ago";
-        long days = hrs / 24L;
-        if (days == 1) return "Yesterday";
-        if (days < 7) return days + "d ago";
-        if (days < 30) return (days / 7) + "w ago";
-        return (days / 30) + "mo ago";
-    }
-
     static boolean installed(Context c, String pkg) {
         try {
             c.getPackageManager().getPackageInfo(pkg, 0);
@@ -559,13 +765,17 @@ final class YouTube {
     }
 
     private static String httpGet(String url) {
+        return httpGet(url, 8000, 12000);
+    }
+
+    private static String httpGet(String url, int connectTimeoutMs, int readTimeoutMs) {
         HttpURLConnection con = null;
         try {
             URL u = new URL(url);
             for (int hop = 0; hop < 4; hop++) {
                 con = (HttpURLConnection) u.openConnection();
-                con.setConnectTimeout(8000);
-                con.setReadTimeout(12000);
+                con.setConnectTimeout(connectTimeoutMs);
+                con.setReadTimeout(readTimeoutMs);
                 con.setInstanceFollowRedirects(true);
                 con.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) HorizonHome/3.4");
                 con.setRequestProperty("Accept-Language", "en-US,en;q=0.9");

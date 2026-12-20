@@ -20,6 +20,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: HorizonHome, path: launcher/build/HorizonHome.apk }
       - name: Publish as the "latest" release
+        if: github.ref == 'refs/heads/main'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh release delete latest -y --cleanup-tag 2>/dev/null || true

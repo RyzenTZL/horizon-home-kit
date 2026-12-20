@@ -3,6 +3,7 @@ package com.horizon.home;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -10,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
@@ -34,6 +36,8 @@ import java.util.Set;
 
 /** Home settings: switch between Scenes and Nuvio Hero Wall, plus the details of each. */
 public class SettingsActivity extends Activity {
+    private static final int REQUEST_YT_IMPORT = 741;
+
     private SharedPreferences prefs;
     private LinearLayout list;
     private final List<Runnable> refreshers = new ArrayList<>();
@@ -94,7 +98,7 @@ public class SettingsActivity extends Activity {
         action("Content source", this::ytSourceLabel, this::nextYtSource);
         action("Open videos in", this::ytPlayerLabel, this::nextYtPlayer);
         action("Subscribed channels", () -> YouTube.channels(this).size() + " channels", this::manageYtChannels);
-        action("Import subscriptions.csv", () -> "From /sdcard/subscriptions.csv", this::importYtCsv);
+        action("Import subscriptions.csv", () -> "Choose a file or enter a path", this::importYtCsv);
         buildYouTubeStatus();
 
         section("LOOK");
@@ -595,6 +599,35 @@ public class SettingsActivity extends Activity {
     }
 
     private void importYtCsv() {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Import YouTube subscriptions")
+                .setMessage("Choose a Google Takeout subscriptions.csv or a plain text channel list.")
+                .setPositiveButton("Choose file", (d, w) -> openYtFilePicker())
+                .setNeutralButton("Enter path", (d, w) -> importYtPath())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void openYtFilePicker() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("*/*");
+        try {
+            startActivityForResult(pick, REQUEST_YT_IMPORT);
+        } catch (ActivityNotFoundException e) {
+            Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+            fallback.addCategory(Intent.CATEGORY_OPENABLE);
+            fallback.setType("*/*");
+            try {
+                startActivityForResult(Intent.createChooser(fallback, "Choose subscriptions file"), REQUEST_YT_IMPORT);
+            } catch (ActivityNotFoundException noPicker) {
+                Toast.makeText(this, "No file picker is available; enter the file path instead", Toast.LENGTH_LONG).show();
+                importYtPath();
+            }
+        }
+    }
+
+    private void importYtPath() {
         final EditText et = new EditText(this);
         et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         et.setText("/sdcard/subscriptions.csv");
@@ -607,14 +640,33 @@ public class SettingsActivity extends Activity {
                     final String path = et.getText().toString().trim();
                     U.IO.execute(() -> {
                         final int n = YouTube.importFile(getApplicationContext(), path);
-                        U.MAIN.post(() -> {
-                            Toast.makeText(this, n > 0 ? "Imported " + n + " channels" : "Couldn't read any channels from " + path, Toast.LENGTH_LONG).show();
-                            for (Runnable r : refreshers) r.run();
-                        });
+                        U.MAIN.post(() -> finishYtImport(n, path));
                     });
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_YT_IMPORT || resultCode != RESULT_OK || data == null) return;
+        Uri uri = data.getData();
+        if (uri == null) {
+            Toast.makeText(this, "The selected file couldn't be opened", Toast.LENGTH_LONG).show();
+            return;
+        }
+        U.IO.execute(() -> {
+            final int n = YouTube.importFile(getApplicationContext(), uri);
+            U.MAIN.post(() -> finishYtImport(n, null));
+        });
+    }
+
+    private void finishYtImport(int count, String path) {
+        String message = count > 0 ? "Imported " + count + " channels"
+                : path == null ? "No channels found; choose a Takeout CSV or channel list"
+                : "Couldn't read any channels from " + path;
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        for (Runnable r : refreshers) r.run();
     }
 
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) {
