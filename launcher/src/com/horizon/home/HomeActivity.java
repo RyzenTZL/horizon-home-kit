@@ -53,7 +53,7 @@ import java.util.Locale;
  */
 public class HomeActivity extends Activity implements SharedPreferences.OnSharedPreferenceChangeListener {
     private static float EDGE = 64;
-    /** Backdrops sit under a dark shade and drift slowly: 1280 px wide looks the same and uses half the memory of 1920. */
+    /** Cap backdrop decoding at 1280 px to limit memory use on TV hardware. */
     static final int WALL_W = 1280;
 
     private SharedPreferences prefs;
@@ -116,8 +116,6 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
     };
 
-    private final Runnable resumeWall = () -> { if (started && !ambient && wall != null) wall.resume(); };
-
     private final BroadcastReceiver timeRx = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { updateClock(); }
     };
@@ -172,11 +170,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         super.onStop();
         started = false;
         if (player != null) player.stop();
-        if (wall != null) wall.pause();
         stopGif();
         U.MAIN.removeCallbacks(idleTick);
         U.MAIN.removeCallbacks(memTick);
-        U.MAIN.removeCallbacks(resumeWall);
         unregisterReceivers();
         if (ambient) exitAmbient(false);
     }
@@ -220,11 +216,6 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             return true;
         }
         if (swallowUp && e.getAction() == KeyEvent.ACTION_UP) { swallowUp = false; return true; }
-        if (wall != null && e.getAction() == KeyEvent.ACTION_DOWN) {
-            wall.pause();
-            U.MAIN.removeCallbacks(resumeWall);
-            U.MAIN.postDelayed(resumeWall, 1500);
-        }
         return super.dispatchKeyEvent(e);
     }
 
@@ -322,7 +313,6 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
         if (artMode()) {
             wall = new HeroWall(this);
-            wall.setDriftMs(0);
             root.addView(wall, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
         } else {
             player = new ScenePlayer(this);
@@ -1477,7 +1467,6 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             player.start(coldStart && prefs.getBoolean(U.P_START_MARS, true));
             coldStart = false;
         }
-        if (wall != null) wall.resume();
         loadNuvio(false);
     }
 
