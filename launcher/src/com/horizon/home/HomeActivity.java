@@ -53,6 +53,7 @@ import java.util.Locale;
  */
 public class HomeActivity extends Activity implements SharedPreferences.OnSharedPreferenceChangeListener {
     private static float EDGE = 64;
+    private static final long HERO_TITLE_SCROLL_DELAY_MS = 5000L;
     /** Cap backdrop decoding at 1280 px to limit memory use on TV hardware. */
     static final int WALL_W = 1280;
 
@@ -757,7 +758,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         heroTitle.setSingleLine(true);
         heroTitle.setEllipsize(TextUtils.TruncateAt.MARQUEE);
         heroTitle.setMarqueeRepeatLimit(-1);
-        heroTitle.setSelected(true);
+        heroTitle.setSelected(false);
         heroTitle.setMaxWidth(V.dp(560));
         hero.addView(heroTitle, lp(U.WRAP, U.WRAP, 0, 4, 0, 0));
         heroLine = V.text(this, "", 13, 400, U.alpha(V.TEXT, 0.85f));
@@ -803,6 +804,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             heroLabel.setTextColor(V.accent());
             heroTitle.setText(title);
             heroTitle.setTextSize(youtubeHero ? 32 : 36);
+            heroTitle.setSelected(false);
+            U.MAIN.postDelayed(() -> {
+                if (token == heroToken && started && heroTitle.getVisibility() == View.VISIBLE) {
+                    heroTitle.setSelected(true);
+                }
+            }, HERO_TITLE_SCROLL_DELAY_MS);
             heroTitle.setVisibility(View.VISIBLE);
             heroLogo.setVisibility(View.GONE);
             heroLogo.setImageDrawable(null);
@@ -1197,7 +1204,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             remaining = Nuvio.duration(left) + " left \u00b7 done by " + DateFormat.getTimeFormat(this).format(c.getTime());
         }
         String logo = it.logo;
-        setHero(it.key(), label, it.title, logo, line, it.progress(), remaining, Img.sized(it.art(), "w1280"));
+        setHero(it.key(), label, it.title, logo, line, it.progress(), remaining, Img.sized(it.heroArt(), "w1280"));
         if (TextUtils.isEmpty(logo) && it.tmdbId > 0) {
             final Object k = heroKey;
             U.IO.execute(() -> {

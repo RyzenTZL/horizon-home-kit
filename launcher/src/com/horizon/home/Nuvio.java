@@ -73,6 +73,8 @@ final class Nuvio {
 
         String art() { return !TextUtils.isEmpty(poster) ? poster : thumb; }
 
+        String heroArt() { return !TextUtils.isEmpty(thumb) ? thumb : poster; }
+
         String cardArt() { return !TextUtils.isEmpty(thumb) ? thumb : poster; }
 
         String key() { return pkg + "|" + title + "|" + episode; }
