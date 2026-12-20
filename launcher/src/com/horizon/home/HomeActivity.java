@@ -807,9 +807,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         hero.animate().cancel();
         hero.animate().alpha(0f).setDuration(140).withLayer().withEndAction(() -> {
             if (token != heroToken) return;
+            boolean youtubeHero = key instanceof String && ((String) key).startsWith("yt:");
             heroLabel.setText(label);
             heroLabel.setTextColor(V.accent());
             heroTitle.setText(title);
+            heroTitle.setTextSize(youtubeHero ? 32 : 36);
+            heroTitle.setMaxLines(youtubeHero ? 1 : 2);
             heroTitle.setVisibility(View.VISIBLE);
             heroLogo.setVisibility(View.GONE);
             heroLogo.setImageDrawable(null);
