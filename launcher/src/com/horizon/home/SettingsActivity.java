@@ -3,6 +3,7 @@ package com.horizon.home;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.role.RoleManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -12,10 +13,12 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -137,25 +140,7 @@ public class SettingsActivity extends Activity {
                     "A background service only Google's home screen uses. Off saves memory.",
                     (on ? "pm disable-user --user 0 " : "pm enable ") + TVREC);
         });
-        action("Home screen", () -> horizonIsHome() ? "Horizon" : "Google TV", () -> {
-            if (horizonIsHome()) {
-                confirmRun("Go back to the Google TV home screen?",
-                        "Turns Google's home and its recommendations back on and makes it the home screen. "
-                                + "Horizon stays installed: open it from your apps any time to switch back.",
-                        "pm enable " + TVLAUNCHER + "; pm enable " + TVREC
-                                + "; cmd package set-home-activity " + TVLAUNCHER + "/.MainActivity"
-                                + "; settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0"
-                                + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME");
-            } else {
-                confirmRun("Make Horizon your home screen?",
-                        "Switches Google's home off (it stays installed) and makes the Home button open Horizon.",
-                        "cmd package set-home-activity " + getPackageName() + "/.HomeActivity"
-                                + "; settings put secure enabled_accessibility_services " + getPackageName() + "/" + getPackageName() + ".HomeButtonService"
-                                + "; settings put secure accessibility_enabled 1"
-                                + "; pm disable-user --user 0 " + TVREC + "; pm disable-user --user 0 " + TVLAUNCHER
-                                + "; am start -n " + getPackageName() + "/.HomeActivity");
-            }
-        });
+        action("Default home app", () -> horizonIsHome() ? "Horizon" : "Choose on device", this::chooseHomeApp);
 
         section("LIVE TV");
         action("Open TV guide", () -> "Channels and listings from your Live TV addon", () -> startActivity(new Intent(this, GuideActivity.class)));
@@ -275,7 +260,8 @@ public class SettingsActivity extends Activity {
 
     interface Text { String get(); }
 
-    private static final String TVLAUNCHER = "com.google.android.tvlauncher", TVREC = "com.google.android.tvrecommendations";
+    private static final String TVLAUNCHER = "com.google.android.tvlauncher";
+    private static final String TVREC = "com.google.android.tvrecommendations";
 
     private boolean dnsOn() {
         return "hostname".equals(Settings.Global.getString(getContentResolver(), "private_dns_mode"));
@@ -302,6 +288,48 @@ public class SettingsActivity extends Activity {
         Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
         return r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName);
+    }
+
+    private void chooseHomeApp() {
+        if (horizonIsHome() && !enabled(TVLAUNCHER) && packageInstalled(TVLAUNCHER)) {
+            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Google TV Home is disabled")
+                    .setMessage("Enable Android TV Home in its app settings first, then return here to select it. "
+                            + "This leaves accessibility, accounts, and screensaver settings unchanged.")
+                    .setPositiveButton("Open app settings", (d, w) -> {
+                        Intent appInfo = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + TVLAUNCHER));
+                        if (!Apps.start(this, appInfo)) {
+                            Toast.makeText(this, "Couldn't open Android TV Home app settings", Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            RoleManager roles = getSystemService(RoleManager.class);
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                try {
+                    startActivity(roles.createRequestRoleIntent(RoleManager.ROLE_HOME));
+                    return;
+                } catch (ActivityNotFoundException | SecurityException e) {
+                    Log.w("HorizonSettings", "Home app role picker unavailable", e);
+                }
+            }
+        }
+        if (Apps.start(this, new Intent(Settings.ACTION_HOME_SETTINGS))) return;
+        if (Apps.start(this, new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))) return;
+        Toast.makeText(this, "Couldn't open Android's default Home app settings", Toast.LENGTH_LONG).show();
+    }
+
+    private boolean packageInstalled(String pkg) {
+        try {
+            getPackageManager().getApplicationInfo(pkg, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
     }
 
     /** Asks first, then runs the shell command on the projector itself (through its network-debugging port). */
