@@ -322,7 +322,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
         if (artMode()) {
             wall = new HeroWall(this);
-            wall.setDriftMs(24000);
+            wall.setDriftMs(0);
             root.addView(wall, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
         } else {
             player = new ScenePlayer(this);

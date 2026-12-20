@@ -11,13 +11,14 @@ import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 
-/** Full-screen artwork that slowly drifts (Ken Burns) and cross-fades between titles. */
+/** Full-screen artwork that cross-fades between titles over a subtle lower scrim. */
 final class HeroWall extends FrameLayout implements Glass.Source {
     private final ImageView[] iv = new ImageView[2];
     private final ObjectAnimator[] drift = new ObjectAnimator[2];
     private int front = -1;
     private int flip;
     private final View fallback;
+    private final View lowerFade;
     private long driftMs = 14000;
 
     HeroWall(Context c) {
@@ -36,6 +37,10 @@ final class HeroWall extends FrameLayout implements Glass.Source {
             iv[i].setPivotY(U.H / 2f);
             addView(iv[i], new LayoutParams(U.MATCH, U.MATCH));
         }
+        lowerFade = new View(c);
+        lowerFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x00000000, 0x00000000, 0x00000000, 0x14000000, 0x40000000}));
+        addView(lowerFade, new LayoutParams(U.MATCH, U.MATCH));
     }
 
     void setDriftMs(long ms) { driftMs = ms; }
@@ -49,8 +54,9 @@ final class HeroWall extends FrameLayout implements Glass.Source {
         n.animate().cancel();
         n.setImageBitmap(b);
         n.bringToFront();
+        lowerFade.bringToFront();
         n.setAlpha(0f);
-        n.animate().alpha(1f).setDuration(front < 0 ? 500 : 700).start();
+        n.animate().alpha(1f).setDuration(front < 0 ? 500 : 420).start();
         if (drift[next] != null) drift[next].cancel();
         flip++;
         n.setScaleX(1f);
@@ -58,9 +64,11 @@ final class HeroWall extends FrameLayout implements Glass.Source {
         n.setTranslationX(0);
         n.setTranslationY(0);
         driftView = n;
-        driftStart = System.currentTimeMillis() + 3000; // rest on the picture a moment first
-        removeCallbacks(driftTick);
-        postDelayed(driftTick, 3000);
+        if (driftMs > 0) {
+            driftStart = System.currentTimeMillis() + 3000; // rest on the picture a moment first
+            removeCallbacks(driftTick);
+            postDelayed(driftTick, 3000);
+        }
         final int old = front;
         front = next;
         if (old >= 0) {
@@ -109,7 +117,7 @@ final class HeroWall extends FrameLayout implements Glass.Source {
         pausedAt = 0;
         paused = false;
         removeCallbacks(driftTick);
-        if (driftView != null) post(driftTick);
+        if (driftView != null && driftMs > 0) post(driftTick);
     }
 
     @Override
