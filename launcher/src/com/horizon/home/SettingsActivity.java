@@ -85,8 +85,17 @@ public class SettingsActivity extends Activity {
         section("ARTWORK");
         choice("Change title every", U.P_HERO_SECS, 12,
                 new int[] {8, 12, 20, 30, 60}, new String[] {"8 seconds", "12 seconds", "20 seconds", "30 seconds", "1 minute"});
-        toggle("Fill in from other apps", "If Nuvio shares only a few titles, add rows from YouTube, Prime Video and others", U.P_HERO_FILL, true);
+        toggle("Include Netflix in Continue watching", "Show Watch Next rows that Netflix publishes to Android TV (merged by recency)", U.P_CW_NETFLIX, true);
+        toggle("Fill in from other apps", "If Nuvio shares only a few titles, also include Watch Next from Prime Video and others", U.P_HERO_FILL, true);
         buildNuvioStatus();
+
+        section("YOUTUBE & TIZENTUBE");
+        toggle("Show YouTube row", "Appears right under Continue watching, before Streaming services", U.P_YT_ROW, true);
+        action("Content source", this::ytSourceLabel, this::nextYtSource);
+        action("Open videos in", this::ytPlayerLabel, this::nextYtPlayer);
+        action("Subscribed channels", () -> YouTube.channels(this).size() + " channels", this::manageYtChannels);
+        action("Import subscriptions.csv", () -> "From /sdcard/subscriptions.csv", this::importYtCsv);
+        buildYouTubeStatus();
 
         section("LOOK");
         choice("Screen edge margin", "edge", 64, new int[] {48, 64, 80, 96},
@@ -451,19 +460,26 @@ public class SettingsActivity extends Activity {
     }
 
     private void buildNuvioStatus() {
-        final LinearLayout row = rowBase("Nuvio connection", "Checking…");
+        final LinearLayout row = rowBase("Watch Next & TV rows", "Checking\u2026");
         final TextView st = (TextView) ((LinearLayout) row.getChildAt(0)).getChildAt(1);
         focusStyle(row, null);
         final Runnable check = () -> U.IO.execute(() -> {
-            final Nuvio.Result r = Nuvio.load(getApplicationContext(), false);
+            final Nuvio.Result r = Nuvio.load(getApplicationContext(), true, true);
             U.MAIN.post(() -> {
                 String msg;
                 if ("permission".equals(r.error)) {
                     msg = "Needs permission to read TV home rows. Select to allow.";
-                } else if (r.nuvioPicks + r.nuvioContinue == 0) {
-                    msg = "No titles from Nuvio yet. In Nuvio's settings, switch on the Android TV home screen rows and Continue Watching.";
                 } else {
-                    msg = r.nuvioPicks + " titles and " + r.nuvioContinue + " in Continue Watching from Nuvio";
+                    int nf = r.netflixContinue;
+                    int yt = countPkg(r.byPkgPicks, U.YOUTUBE)
+                            + countPkg(r.byPkgPicks, U.TIZENTUBE)
+                            + countPkg(r.byPkgPicks, U.SMARTTUBE_STABLE)
+                            + countPkg(r.byPkgPicks, U.SMARTTUBE_BETA)
+                            + countPkg(r.byPkgPicks, U.SMARTTUBE_LEGACY);
+                    msg = "Nuvio: " + r.nuvioContinue + " continue, " + r.nuvioPicks + " picks  \u00b7  Netflix: " + nf + " continue  \u00b7  YouTube TV rows: " + yt;
+                    if (r.nuvioPicks + r.nuvioContinue + nf + yt == 0) {
+                        msg = "No TV rows visible yet. Keep Google TV recommendations ON in Settings and enable Android TV rows inside Nuvio.";
+                    }
                 }
                 st.setText(msg);
             });
@@ -480,6 +496,125 @@ public class SettingsActivity extends Activity {
                 Apps.launchPackage(this, U.NUVIO);
             }
         });
+    }
+
+    private void buildYouTubeStatus() {
+        final LinearLayout row = rowBase("Detected players", "Checking\u2026");
+        final TextView st = (TextView) ((LinearLayout) row.getChildAt(0)).getChildAt(1);
+        focusStyle(row, null);
+        final Runnable check = () -> {
+            List<String> found = new ArrayList<>();
+            if (YouTube.installed(this, U.TIZENTUBE)) found.add("TizenTube Cobalt");
+            if (YouTube.installedSmartTube(this) != null) found.add("SmartTube");
+            if (YouTube.installed(this, U.YOUTUBE)) found.add("YouTube");
+            st.setText(found.isEmpty() ? "No YouTube player detected yet"
+                    : TextUtils.join(" \u00b7 ", found) + "  (active: " + YouTube.activePlayerLabel(this) + ")");
+        };
+        refreshers.add(check);
+        check.run();
+        row.setOnClickListener(v -> {
+            String pkg = YouTube.preferredPackage(this);
+            if (pkg != null) Apps.launchPackage(this, pkg);
+        });
+    }
+
+    private int countPkg(Map<String, Integer> map, String pkg) {
+        Integer v = map.get(pkg);
+        return v == null ? 0 : v;
+    }
+
+    private String ytSourceLabel() {
+        String s = YouTube.sourceMode(this);
+        if ("rss".equals(s)) return "Subscriptions (RSS)";
+        if ("tv".equals(s)) return "TV rows only";
+        return "Both (RSS + TV)";
+    }
+
+    private void nextYtSource() {
+        String cur = YouTube.sourceMode(this);
+        String next = "both".equals(cur) ? "rss" : "rss".equals(cur) ? "tv" : "both";
+        prefs.edit().putString(U.P_YT_SOURCE, next).apply();
+    }
+
+    private String ytPlayerLabel() {
+        String p = YouTube.playerPref(this);
+        if ("tizentube".equals(p)) return "TizenTube Cobalt";
+        if ("youtube".equals(p)) return "YouTube";
+        if ("smarttube".equals(p)) return "SmartTube";
+        return "Auto (" + YouTube.activePlayerLabel(this) + ")";
+    }
+
+    private void nextYtPlayer() {
+        String cur = YouTube.playerPref(this);
+        String next = "auto".equals(cur) ? "tizentube" : "tizentube".equals(cur) ? "smarttube" : "smarttube".equals(cur) ? "youtube" : "auto";
+        prefs.edit().putString(U.P_YT_PLAYER, next).apply();
+    }
+
+    private void manageYtChannels() {
+        final List<YouTube.ChannelEntry> chs = YouTube.channels(this);
+        List<String> items = new ArrayList<>();
+        items.add("+ Add channel (@handle, URL, or UC\u2026 ID)");
+        for (YouTube.ChannelEntry e : chs) {
+            items.add("Remove: " + e.label);
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Subscribed YouTube channels")
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    if (which == 0) {
+                        addYtChannelDialog();
+                    } else {
+                        YouTube.ChannelEntry rem = chs.get(which - 1);
+                        YouTube.removeChannel(this, rem.raw);
+                        Toast.makeText(this, "Removed " + rem.label, Toast.LENGTH_SHORT).show();
+                        for (Runnable r : refreshers) r.run();
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void addYtChannelDialog() {
+        final EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        et.setHint("@veritasium or UC... or channel URL");
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Add YouTube channel")
+                .setMessage("Paste a channel @handle, youtube.com URL, or UC\u2026 ID. Videos open in " + YouTube.activePlayerLabel(this) + ".")
+                .setView(et)
+                .setPositiveButton("Add", (d, w) -> {
+                    String s = et.getText().toString().trim();
+                    if (YouTube.addChannel(this, s)) {
+                        Toast.makeText(this, "Added " + s, Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(this, "Already added or empty", Toast.LENGTH_SHORT).show();
+                    }
+                    for (Runnable r : refreshers) r.run();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void importYtCsv() {
+        final EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        et.setText("/sdcard/subscriptions.csv");
+        et.setSelectAllOnFocus(true);
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Import YouTube subscriptions")
+                .setMessage("Path to Google Takeout subscriptions.csv (or a plain text file with one @handle or UC\u2026 ID per line):")
+                .setView(et)
+                .setPositiveButton("Import", (d, w) -> {
+                    final String path = et.getText().toString().trim();
+                    U.IO.execute(() -> {
+                        final int n = YouTube.importFile(getApplicationContext(), path);
+                        U.MAIN.post(() -> {
+                            Toast.makeText(this, n > 0 ? "Imported " + n + " channels" : "Couldn't read any channels from " + path, Toast.LENGTH_LONG).show();
+                            for (Runnable r : refreshers) r.run();
+                        });
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) {

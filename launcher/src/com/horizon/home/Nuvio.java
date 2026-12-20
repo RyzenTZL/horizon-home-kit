@@ -24,6 +24,29 @@ import java.util.Set;
 final class Nuvio {
     private static final String TAG = "HorizonNuvio";
 
+    private static final String[] PREVIEW_COLS = {
+            "package_name", "channel_id", "title", "episode_title",
+            "season_display_number", "episode_display_number",
+            "short_description", "long_description",
+            "poster_art_uri", "thumbnail_uri", "logo_uri", "intent_uri",
+            "duration_millis", "last_playback_position_millis", "poster_art_aspect_ratio",
+            "release_date", "canonical_genre", "content_rating",
+            "review_rating", "review_rating_style"
+    };
+    private static final String[] WATCH_NEXT_COLS = {
+            "package_name", "title", "episode_title",
+            "season_display_number", "episode_display_number",
+            "short_description", "long_description",
+            "poster_art_uri", "thumbnail_uri", "logo_uri", "intent_uri",
+            "duration_millis", "last_playback_position_millis", "poster_art_aspect_ratio",
+            "release_date", "canonical_genre", "content_rating",
+            "review_rating", "review_rating_style", "last_engagement_time_utc_millis"
+    };
+    private static final String[] CORE_COLS = {
+            "package_name", "title", "poster_art_uri", "thumbnail_uri", "intent_uri",
+            "duration_millis", "last_playback_position_millis"
+    };
+
     static final class Item {
         String pkg, title, episode, desc, longDesc, poster, thumb, logo, intentUri, channel;
         String genre, rating, year, contentRating;
@@ -34,6 +57,19 @@ final class Nuvio {
         boolean watchNext;
 
         boolean isNuvio() { return U.NUVIO.equals(pkg); }
+        boolean isNetflix() { return U.NETFLIX.equals(pkg); }
+
+        String sourceName() {
+            if (U.NUVIO.equals(pkg)) return "Nuvio";
+            if (U.NETFLIX.equals(pkg)) return "Netflix";
+            if ("com.amazon.amazonvideo.livingroom".equals(pkg)) return "Prime Video";
+            if (U.TIZENTUBE.equals(pkg)) return "TizenTube";
+            if (U.YOUTUBE.equals(pkg)) return "YouTube";
+            if (U.SMARTTUBE_STABLE.equals(pkg) || U.SMARTTUBE_BETA.equals(pkg) || U.SMARTTUBE_LEGACY.equals(pkg)) return "SmartTube";
+            if ("com.disney.disneyplus".equals(pkg)) return "Disney+";
+            if (!TextUtils.isEmpty(channel)) return channel;
+            return pkg == null ? "" : pkg;
+        }
 
         String art() { return !TextUtils.isEmpty(poster) ? poster : thumb; }
 
@@ -60,8 +96,11 @@ final class Nuvio {
 
     static final class Result {
         final List<Item> picks = new ArrayList<>();
+        final List<Item> allPicks = new ArrayList<>();
         final List<Item> continueWatching = new ArrayList<>();
-        int nuvioPicks, nuvioContinue, otherPicks;
+        final Map<String, Integer> byPkgPicks = new HashMap<>();
+        final Map<String, Integer> byPkgContinue = new HashMap<>();
+        int nuvioPicks, nuvioContinue, otherPicks, netflixContinue;
         String error;
         final Set<String> channels = new HashSet<>();
     }
@@ -69,7 +108,13 @@ final class Nuvio {
     private Nuvio() {}
 
     static Result load(Context c, boolean fillFromOthers) {
+        return load(c, fillFromOthers, U.prefs(c).getBoolean(U.P_CW_NETFLIX, true));
+    }
+
+    static Result load(Context c, boolean fillFromOthers, boolean includeNetflix) {
         Result r = new Result();
+        // Do NOT filter by browsable: with launcherx disabled via ADB on Google TV (e.g. TCL C6K),
+        // every channel reads browsable=0.
         Map<Long, String> channelNames = new HashMap<>();
         Cursor ch = null;
         try {
@@ -85,7 +130,7 @@ final class Nuvio {
         List<Item> nuvio = new ArrayList<>(), others = new ArrayList<>();
         Cursor cur = null;
         try {
-            cur = c.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI, null, null, null, null);
+            cur = querySafe(c, TvContract.PreviewPrograms.CONTENT_URI, PREVIEW_COLS, CORE_COLS);
             if (cur != null) {
                 while (cur.moveToNext()) {
                     Item it = read(cur, false);
@@ -93,6 +138,8 @@ final class Nuvio {
                     long cid = getLong(cur, "channel_id");
                     it.channel = channelNames.get(cid);
                     if (it.channel != null) r.channels.add(it.channel);
+                    r.allPicks.add(it);
+                    bump(r.byPkgPicks, it.pkg);
                     if (it.isNuvio()) nuvio.add(it); else others.add(it);
                 }
             }
@@ -106,15 +153,19 @@ final class Nuvio {
             if (cur != null) cur.close();
         }
 
-        List<Item> nuvioNext = new ArrayList<>(), otherNext = new ArrayList<>();
+        List<Item> nuvioNext = new ArrayList<>(), netflixNext = new ArrayList<>(), otherNext = new ArrayList<>();
+        cur = null;
         try {
-            cur = c.getContentResolver().query(TvContract.WatchNextPrograms.CONTENT_URI, null, null, null, null);
+            cur = querySafe(c, TvContract.WatchNextPrograms.CONTENT_URI, WATCH_NEXT_COLS, CORE_COLS);
             if (cur != null) {
                 while (cur.moveToNext()) {
                     Item it = read(cur, true);
                     if (it == null) continue;
                     it.engaged = getLong(cur, "last_engagement_time_utc_millis");
-                    if (it.isNuvio()) nuvioNext.add(it); else otherNext.add(it);
+                    bump(r.byPkgContinue, it.pkg);
+                    if (it.isNuvio()) nuvioNext.add(it);
+                    else if (it.isNetflix()) netflixNext.add(it);
+                    else otherNext.add(it);
                 }
             }
         } catch (SecurityException se) {
@@ -124,26 +175,55 @@ final class Nuvio {
         } finally {
             if (cur != null) cur.close();
         }
-        Collections.sort(nuvioNext, (a, b) -> Long.compare(b.engaged, a.engaged));
-        Collections.sort(otherNext, (a, b) -> Long.compare(b.engaged, a.engaged));
-
         dedupe(nuvio);
+        dedupe(others);
+        dedupe(r.allPicks);
+        dedupe(nuvioNext);
+        dedupe(netflixNext);
+        dedupe(otherNext);
+
         r.picks.addAll(nuvio);
         r.nuvioPicks = nuvio.size();
         r.nuvioContinue = nuvioNext.size();
-        r.continueWatching.addAll(nuvioNext);
+        r.netflixContinue = netflixNext.size();
+
+        List<Item> merged = new ArrayList<>(nuvioNext);
+        if (includeNetflix) merged.addAll(netflixNext);
         if (fillFromOthers) {
             if (r.picks.size() < 6) {
-                dedupe(others);
                 for (Item it : others) {
                     if (r.picks.size() >= 24) break;
                     r.picks.add(it);
                     r.otherPicks++;
                 }
             }
-            r.continueWatching.addAll(otherNext);
+            merged.addAll(otherNext);
         }
+        Collections.sort(merged, (a, b) -> {
+            int cmp = Long.compare(b.engaged, a.engaged);
+            if (cmp != 0) return cmp;
+            if (a.isNuvio() != b.isNuvio()) return a.isNuvio() ? -1 : 1;
+            return 0;
+        });
+        r.continueWatching.addAll(merged);
         return r;
+    }
+
+    private static Cursor querySafe(Context c, Uri uri, String[] fullCols, String[] coreCols) {
+        try {
+            return c.getContentResolver().query(uri, fullCols, null, null, null);
+        } catch (SecurityException se) {
+            throw se;
+        } catch (Throwable t) {
+            Log.w(TAG, "projection fallback on " + uri, t);
+            return c.getContentResolver().query(uri, coreCols, null, null, null);
+        }
+    }
+
+    private static void bump(Map<String, Integer> m, String key) {
+        if (key == null) return;
+        Integer cur = m.get(key);
+        m.put(key, cur == null ? 1 : cur + 1);
     }
 
     private static void dedupe(List<Item> list) {

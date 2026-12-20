@@ -28,9 +28,16 @@
             <action android:name="android.intent.action.VIEW" />
         </intent>
         <package android:name="com.nuvio.tv" />
+        <package android:name="com.netflix.ninja" />
+        <package android:name="com.google.android.youtube.tv" />
+        <package android:name="io.gh.reisxd.tizentube.cobalt" />
+        <package android:name="org.smarttube.stable" />
+        <package android:name="com.liskovsoft.smarttubetv.beta" />
+        <package android:name="com.teamsmart.videomanager.tv" />
         <package android:name="com.xgimi.xhplayer" />
         <package android:name="com.xgimi.atmosphere" />
         <package android:name="com.google.android.tvlauncher" />
+        <package android:name="com.google.android.apps.tv.launcherx" />
     </queries>
 
     <application

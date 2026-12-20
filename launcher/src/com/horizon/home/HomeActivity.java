@@ -85,19 +85,23 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private int heroToken;
 
     // rows
-    private LinearLayout cwBlock, cwRow, svcRow, appsRow;
-    private TextView cwCount, cwTonight;
+    private LinearLayout cwBlock, cwRow, ytBlock, ytRow, svcRow, appsRow;
+    private TextView cwCount, cwTonight, ytMeta, ytSub;
     private int defaultFocusId = View.NO_ID;
     private boolean firstFocusDone;
 
     // data
     private List<Apps.App> apps = new ArrayList<>();
     private Nuvio.Result nuvio;
-    private long nuvioAt;
+    private YouTube.Result yt;
+    private long nuvioAt, ytAt;
     private final List<Nuvio.Item> cwItems = new ArrayList<>();
+    private final List<YouTube.Video> ytItems = new ArrayList<>();
+    private android.database.ContentObserver tvObserver;
 
     // state
     private boolean ambient, started, coldStart = true, swallowUp, receiversOn;
+    private final Runnable tvReload = () -> { if (started) loadNuvio(false); };
     private long lastInput = System.currentTimeMillis();
     private ConnectivityManager.NetworkCallback netCb;
     private View gifHost;
@@ -161,7 +165,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     @Override protected void onResume() {
         super.onResume();
         lastInput = System.currentTimeMillis();
-        if (System.currentTimeMillis() - nuvioAt > 45000) loadNuvio();
+        if (System.currentTimeMillis() - nuvioAt > 30000) loadNuvio(false);
     }
 
     @Override protected void onStop() {
@@ -236,9 +240,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (player != null) { player.stop(); configurePlayer(); if (started) player.start(false); }
         } else if (U.P_NAME.equals(key) || U.P_GREET.equals(key)) {
             if (heroKey == null) showGreeting();
-        } else if (U.P_HERO_FILL.equals(key) || "tmdb_key".equals(key)) {
-            loadNuvio();
+        } else if (U.P_HERO_FILL.equals(key) || U.P_CW_NETFLIX.equals(key) || "tmdb_key".equals(key)) {
+            loadNuvio(false);
             fillRows();
+        } else if (U.P_YT_ROW.equals(key) || U.P_YT_SOURCE.equals(key) || U.P_YT_PLAYER.equals(key) || U.P_YT_CHANNELS.equals(key)) {
+            ytAt = 0;
+            fillYouTube();
+            loadNuvio(false);
         } else if (key.startsWith("cat_") || key.startsWith("hide_") || key.startsWith("pin_")) {
             loadApps();
         }
@@ -259,6 +267,26 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (nm != null) U.prefs(this).edit().putString(U.P_NAME, nm.trim()).apply();
         String lt = i.getStringExtra("livetv");   // your Live TV addon link (without /manifest.json)
         if (lt != null) U.prefs(this).edit().putString(GuideActivity.P_SRC, lt.trim().replaceAll("/manifest\\.json$", "")).apply();
+        String yc = i.getStringExtra("yt_channels");
+        if (yc != null) {
+            U.prefs(this).edit().putString(U.P_YT_CHANNELS, yc.replace(',', '\n').trim()).apply();
+            ytAt = 0;
+        }
+        String yp = i.getStringExtra("yt_player");
+        if ("auto".equals(yp) || "tizentube".equals(yp) || "youtube".equals(yp) || "smarttube".equals(yp)) {
+            U.prefs(this).edit().putString(U.P_YT_PLAYER, yp).apply();
+        }
+        final String yi = i.getStringExtra("yt_import");
+        if (yi != null) {
+            U.IO.execute(() -> {
+                final int added = YouTube.importFile(getApplicationContext(), yi);
+                U.MAIN.post(() -> {
+                    Toast.makeText(this, added > 0 ? "Imported " + added + " YouTube channels" : "No channels found in " + yi, Toast.LENGTH_LONG).show();
+                    ytAt = 0;
+                    loadNuvio(true);
+                });
+            });
+        }
     }
 
     private void askPermissions() {
@@ -273,7 +301,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
         if (player != null) { player.stop(); configurePlayer(); if (started) player.start(true); }
-        loadNuvio();
+        loadNuvio(false);
     }
 
     // ================================================================== build
@@ -321,12 +349,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         col.setClipChildren(false);
         col.setClipToPadding(false);
         ui.addView(col, U.flp(U.MATCH, U.WRAP, Gravity.BOTTOM, 0, 0, 0, 0));
-        col.setPadding(0, 0, 0, V.dp(22 + (EDGE - 48) / 2));
+        col.setPadding(0, 0, 0, V.dp(16 + (EDGE - 48) / 2));
         buildHero(col);
-        col.addView(space(24));
+        col.addView(space(10));
         buildContinue(col);
+        buildYouTube(col);
         buildServices(col);
-        col.addView(space(14));
+        col.addView(space(8));
         buildApps(col);
         showGreeting();
         updateClock();
@@ -729,21 +758,21 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         hero.addView(heroLabel);
         heroLogo = V.image(this, ImageView.ScaleType.FIT_START);
         heroLogo.setAdjustViewBounds(true);
-        heroLogo.setMaxHeight(V.dp(96));
-        heroLogo.setMaxWidth(V.dp(420));
+        heroLogo.setMaxHeight(V.dp(72));
+        heroLogo.setMaxWidth(V.dp(360));
         heroLogo.setVisibility(View.GONE);
-        hero.addView(heroLogo, lp(U.WRAP, U.WRAP, 0, 8, 0, 0));
-        heroTitle = V.text(this, "", 44, 800, V.TEXT);
+        hero.addView(heroLogo, lp(U.WRAP, U.WRAP, 0, 6, 0, 0));
+        heroTitle = V.text(this, "", 36, 800, V.TEXT);
         heroTitle.setLetterSpacing(-0.03f);
         heroTitle.setMaxLines(2);
         heroTitle.setEllipsize(TextUtils.TruncateAt.END);
-        heroTitle.setLineSpacing(0, 0.92f);
-        heroTitle.setMaxWidth(V.dp(520));
-        hero.addView(heroTitle, lp(U.WRAP, U.WRAP, 0, 6, 0, 0));
-        heroLine = V.text(this, "", 14, 400, U.alpha(V.TEXT, 0.85f));
+        heroTitle.setLineSpacing(0, 0.94f);
+        heroTitle.setMaxWidth(V.dp(560));
+        hero.addView(heroTitle, lp(U.WRAP, U.WRAP, 0, 4, 0, 0));
+        heroLine = V.text(this, "", 13, 400, U.alpha(V.TEXT, 0.85f));
         V.ellipsize(heroLine);
-        heroLine.setMaxWidth(V.dp(560));
-        hero.addView(heroLine, lp(U.WRAP, U.WRAP, 0, 8, 0, 0));
+        heroLine.setMaxWidth(V.dp(580));
+        hero.addView(heroLine, lp(U.WRAP, U.WRAP, 0, 6, 0, 0));
         heroProgRow = U.row(this);
         FrameLayout track = new FrameLayout(this);
         track.setBackground(V.shape(0x40FFFFFF, 2, 0));
@@ -752,10 +781,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         heroProgFill.setPivotX(0);
         track.addView(heroProgFill, new FrameLayout.LayoutParams(V.dp(120), U.MATCH));
         heroProgRow.addView(track, new LinearLayout.LayoutParams(V.dp(120), V.dp(2.5f)));
-        heroRemaining = V.text(this, "", 11, 400, U.alpha(V.TEXT, 0.8f));
+        heroRemaining = V.text(this, "", 10.5f, 400, U.alpha(V.TEXT, 0.8f));
         heroProgRow.addView(heroRemaining, lp(U.WRAP, U.WRAP, 9, 0, 0, 0));
-        hero.addView(heroProgRow, lp(U.WRAP, U.WRAP, 0, 10, 0, 0));
-        col.addView(hero, new LinearLayout.LayoutParams(U.MATCH, V.dp(150)));
+        hero.addView(heroProgRow, lp(U.WRAP, U.WRAP, 0, 7, 0, 0));
+        col.addView(hero, new LinearLayout.LayoutParams(U.MATCH, V.dp(114)));
         hero.setGravity(Gravity.BOTTOM);
     }
 
@@ -865,7 +894,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         hs.setFocusable(false);
         hs.setClipToPadding(false);
         LinearLayout r = U.row(this);
-        r.setPadding(V.dp(EDGE), V.dp(6), V.dp(EDGE), V.dp(8));
+        r.setPadding(V.dp(EDGE), V.dp(4), V.dp(EDGE), V.dp(6));
         r.setClipChildren(false);
         r.setTag(spacing);
         hs.addView(r, new FrameLayout.LayoutParams(U.WRAP, U.WRAP));
@@ -878,22 +907,39 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         LinearLayout h = U.row(this);
         h.setGravity(Gravity.BOTTOM);
         h.setPadding(V.dp(EDGE), 0, V.dp(EDGE), 0);
-        h.addView(V.text(this, "Continue watching", 12, 700, V.TEXT));
+        h.addView(V.text(this, "Continue watching", 11.5f, 700, V.TEXT));
         cwCount = V.text(this, "", 9, 400, U.alpha(V.TEXT, 0.6f));
         h.addView(cwCount, lp(U.WRAP, U.WRAP, 7, 0, 0, 1));
         cwTonight = V.text(this, "", 9, 400, U.alpha(V.TEXT, 0.6f));
         h.addView(cwTonight, lp(U.WRAP, U.WRAP, 7, 0, 0, 1));
         cwBlock.addView(h);
-        cwRow = row(cwBlock, 11);
-        cwBlock.addView(space(8));
+        cwRow = row(cwBlock, 10);
+        cwBlock.addView(space(6));
         col.addView(cwBlock, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
         cwBlock.setVisibility(View.GONE);
+    }
+
+    private void buildYouTube(LinearLayout col) {
+        ytBlock = U.col(this);
+        LinearLayout h = U.row(this);
+        h.setGravity(Gravity.BOTTOM);
+        h.setPadding(V.dp(EDGE), 0, V.dp(EDGE), 0);
+        h.addView(V.text(this, "YouTube", 11.5f, 700, V.TEXT));
+        ytSub = V.text(this, "", 9, 400, U.alpha(V.TEXT, 0.6f));
+        h.addView(ytSub, lp(U.WRAP, U.WRAP, 7, 0, 0, 1));
+        ytMeta = V.text(this, "", 9, 400, U.alpha(V.TEXT, 0.6f));
+        h.addView(ytMeta, lp(U.WRAP, U.WRAP, 7, 0, 0, 1));
+        ytBlock.addView(h);
+        ytRow = row(ytBlock, 10);
+        ytBlock.addView(space(6));
+        col.addView(ytBlock, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
+        ytBlock.setVisibility(View.GONE);
     }
 
     private void buildServices(LinearLayout col) {
         LinearLayout block = U.col(this);
         header(block, "Streaming services").setText("on Nuvio");
-        svcRow = row(block, 12);
+        svcRow = row(block, 11);
         col.addView(block, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
     }
 
@@ -917,9 +963,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (cwRow == null) return;
         boolean hadFocus = getCurrentFocus() != null && ui.hasFocus();
         fillContinue();
+        fillYouTube();
         fillServices();
         fillApps();
         defaultFocusId = cwRow.getChildCount() > 0 ? cwRow.getChildAt(0).getId()
+                : ytRow.getChildCount() > 0 ? ytRow.getChildAt(0).getId()
                 : svcRow.getChildCount() > 0 ? svcRow.getChildAt(0).getId()
                 : appsRow.getChildCount() > 0 ? appsRow.getChildAt(0).getId() : View.NO_ID;
         if (!hadFocus || (!firstFocusDone && !apps.isEmpty())) {
@@ -938,7 +986,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         });
     }
 
-    // --- continue watching (from Nuvio's own Continue Watching list)
+    // --- continue watching (from Nuvio, Netflix, and other Android TV Watch Next apps)
 
     private void fillContinue() {
         cwRow.removeAllViews();
@@ -951,16 +999,16 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             final int idx = i;
             long left = it.durationMs > 0 ? Math.max(0, it.durationMs - it.positionMs) : 0;
             queued += left / 60000;
-            LinearLayout p = V.pill(this, 54, 6, 17);
+            LinearLayout p = V.pill(this, 48, 5, 15);
             FrameLayout thumb = new FrameLayout(this);
-            thumb.setBackground(V.shape(0x1AFFFFFF, 21, 0));
+            thumb.setBackground(V.shape(0x1AFFFFFF, 19, 0));
             V.round(thumb, -1);
             ImageView iv = V.image(this, ImageView.ScaleType.CENTER_CROP);
             thumb.addView(iv, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
-            Img.load(this, Img.sized(it.cardArt(), "w500"), V.dp(80), b -> { if (b != null) iv.setImageBitmap(b); });
+            Img.load(this, Img.sized(it.cardArt(), "w500"), V.dp(72), b -> { if (b != null) iv.setImageBitmap(b); });
             if (it.progress() > 0) {
                 View shadeV = Ui.gradient(this, GradientDrawable.Orientation.TOP_BOTTOM, 0x00000000, 0x8C000000);
-                thumb.addView(shadeV, U.flp(U.MATCH, V.dp(14), Gravity.BOTTOM));
+                thumb.addView(shadeV, U.flp(U.MATCH, V.dp(13), Gravity.BOTTOM));
                 FrameLayout bar = new FrameLayout(this);
                 bar.setBackground(V.shape(0x59FFFFFF, 2, 0));
                 View fill = new View(this);
@@ -969,36 +1017,163 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 fill.setScaleX(it.progress());
                 bar.addView(fill, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
                 FrameLayout.LayoutParams blp = U.flp(U.MATCH, V.dp(2), Gravity.BOTTOM);
-                blp.setMargins(V.dp(13), 0, V.dp(13), V.dp(5));
+                blp.setMargins(V.dp(11), 0, V.dp(11), V.dp(4));
                 thumb.addView(bar, blp);
             }
-            p.addView(thumb, new LinearLayout.LayoutParams(V.dp(74), V.dp(42)));
+            p.addView(thumb, new LinearLayout.LayoutParams(V.dp(68), V.dp(38)));
             LinearLayout tx = U.col(this);
-            TextView t = V.text(this, it.title, 12, 700, V.TEXT);
+            TextView t = V.text(this, it.title, 11.5f, 700, V.TEXT);
             V.ellipsize(t);
-            String sub = !TextUtils.isEmpty(it.episode) ? it.episode : remainingLine(it);
-            TextView s = V.dim(V.text(this, sub == null ? "Movie" : sub, 9.5f, 500, V.TEXT), 0.72f);
+            String baseSub = !TextUtils.isEmpty(it.episode) ? it.episode : remainingLine(it);
+            if (TextUtils.isEmpty(baseSub)) baseSub = "Movie";
+            String sub = it.isNuvio() ? baseSub : it.sourceName() + " \u00b7 " + baseSub;
+            TextView s = V.dim(V.text(this, sub, 9, 500, V.TEXT), 0.72f);
             V.ellipsize(s);
             // Fixed width from the longer line (wrap_content cut titles short on this TV).
             int tw = (int) Math.ceil(Math.max(t.getPaint().measureText(t.getText().toString()),
                     s.getPaint().measureText(s.getText().toString()))) + V.dp(2);
-            tw = Math.min(tw, V.dp(220));
+            tw = Math.min(tw, V.dp(210));
             tx.addView(t, new LinearLayout.LayoutParams(tw, U.WRAP));
-            tx.addView(s, lp(tw, U.WRAP, 0, 3, 0, 0));
-            p.addView(tx, lp(U.WRAP, U.WRAP, 10, 0, 0, 0));
-            final float r = 27;
+            tx.addView(s, lp(tw, U.WRAP, 0, 2, 0, 0));
+            p.addView(tx, lp(U.WRAP, U.WRAP, 9, 0, 0, 0));
+            final float r = 24;
+            final String heroLbl = it.isNuvio() ? "Continue" : "Continue \u00b7 " + it.sourceName();
             p.setOnFocusChangeListener((v, has) -> {
                 V.stylePill(p, has, r, null);
                 if (has) {
                     cwCount.setText(cwItems.size() > 1 ? (idx + 1) + " of " + cwItems.size() : "");
-                    showItem(it, "Continue");
+                    showItem(it, heroLbl);
                 }
             });
             p.setOnClickListener(v -> Nuvio.open(this, it));
             addToRow(cwRow, p);
         }
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        cwTonight.setText((hour >= 17 || hour < 3) && queued >= 10 ? "·  Tonight · about " + Nuvio.duration(queued * 60000L) + " to catch up" : "");
+        cwTonight.setText((hour >= 17 || hour < 3) && queued >= 10 ? "\u00b7  Tonight \u00b7 about " + Nuvio.duration(queued * 60000L) + " to catch up" : "");
+    }
+
+    // --- YouTube / TizenTube Cobalt (RSS subscriptions + TV Provider recommendations)
+
+    private void fillYouTube() {
+        if (ytRow == null || ytBlock == null) return;
+        ytRow.removeAllViews();
+        ytItems.clear();
+        if (!YouTube.rowEnabled(this)) {
+            ytBlock.setVisibility(View.GONE);
+            return;
+        }
+        ytBlock.setVisibility(View.VISIBLE);
+        String player = YouTube.activePlayerLabel(this);
+        if (yt != null) {
+            for (YouTube.Video v : yt.videos) {
+                if (ytItems.size() < 16) ytItems.add(v);
+            }
+            if (yt.rssCount > 0 && yt.tvCount > 0) ytSub.setText("on " + player + " \u00b7 Subscriptions & recommended");
+            else if (yt.rssCount > 0) ytSub.setText("on " + player + " \u00b7 New from subscriptions");
+            else if (yt.tvCount > 0) ytSub.setText("on " + player + " \u00b7 Recommended");
+            else ytSub.setText("on " + player);
+        } else {
+            ytSub.setText("on " + player);
+        }
+        ytMeta.setText("");
+
+        if (ytItems.isEmpty()) {
+            LinearLayout p = V.pill(this, 48, 6, 16);
+            FrameLayout dot = new FrameLayout(this);
+            dot.setBackground(V.shape(0x2EFF3B30, 18, 0));
+            Icon pl = new Icon(this, Icon.PLAY);
+            pl.setColor(V.TEXT);
+            dot.addView(pl, U.flp(V.dp(13), V.dp(13), Gravity.CENTER));
+            p.addView(dot, new LinearLayout.LayoutParams(V.dp(36), V.dp(36)));
+            LinearLayout tx = U.col(this);
+            TextView t = V.text(this, "Set up YouTube & TizenTube", 11.5f, 700, V.TEXT);
+            TextView s = V.dim(V.text(this, "Add subscribed channels or import subscriptions.csv", 9, 500, V.TEXT), 0.72f);
+            int tw = (int) Math.ceil(Math.max(t.getPaint().measureText(t.getText().toString()),
+                    s.getPaint().measureText(s.getText().toString()))) + V.dp(2);
+            tx.addView(t, new LinearLayout.LayoutParams(tw, U.WRAP));
+            tx.addView(s, lp(tw, U.WRAP, 0, 2, 0, 0));
+            p.addView(tx, lp(U.WRAP, U.WRAP, 10, 0, 0, 0));
+            final float r = 24;
+            p.setOnFocusChangeListener((v, has) -> {
+                V.stylePill(p, has, r, null);
+                if (has) setHero("yt:setup", player, "New from YouTube", null,
+                        "Add channels in Settings (RSS, no login needed) or read SmartTube / YouTube TV rows", 0, null, null);
+            });
+            p.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+            addToRow(ytRow, p);
+            return;
+        }
+
+        for (int i = 0; i < ytItems.size(); i++) {
+            final YouTube.Video vd = ytItems.get(i);
+            final int idx = i;
+            LinearLayout p = V.pill(this, 48, 5, 15);
+            FrameLayout thumb = new FrameLayout(this);
+            thumb.setBackground(V.shape(0x1AFFFFFF, 19, 0));
+            V.round(thumb, -1);
+            ImageView iv = V.image(this, ImageView.ScaleType.CENTER_CROP);
+            thumb.addView(iv, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+            Img.load(this, vd.cardArt(), V.dp(72), b -> { if (b != null) iv.setImageBitmap(b); });
+            p.addView(thumb, new LinearLayout.LayoutParams(V.dp(68), V.dp(38)));
+            LinearLayout tx = U.col(this);
+            TextView t = V.text(this, vd.title, 11.5f, 700, V.TEXT);
+            V.ellipsize(t);
+            String sub = vd.subLine();
+            TextView s = V.dim(V.text(this, sub, 9, 500, V.TEXT), 0.72f);
+            V.ellipsize(s);
+            int tw = (int) Math.ceil(Math.max(t.getPaint().measureText(t.getText().toString()),
+                    s.getPaint().measureText(s.getText().toString()))) + V.dp(2);
+            tw = Math.min(tw, V.dp(210));
+            tx.addView(t, new LinearLayout.LayoutParams(tw, U.WRAP));
+            tx.addView(s, lp(tw, U.WRAP, 0, 2, 0, 0));
+            p.addView(tx, lp(U.WRAP, U.WRAP, 9, 0, 0, 0));
+            final float r = 24;
+            p.setOnFocusChangeListener((v, has) -> {
+                V.stylePill(p, has, r, null);
+                if (has) {
+                    ytMeta.setText(ytItems.size() > 1 ? (idx + 1) + " of " + ytItems.size() : "");
+                    showVideo(vd, player);
+                }
+            });
+            p.setOnClickListener(v -> YouTube.open(this, vd, null));
+            p.setOnLongClickListener(v -> { videoMenu(vd); return true; });
+            addToRow(ytRow, p);
+        }
+    }
+
+    private void showVideo(YouTube.Video v, String player) {
+        String label = player + (v.fromRss ? " \u00b7 Subscription" : " \u00b7 Recommended");
+        String line = v.subLine();
+        if (!TextUtils.isEmpty(v.desc) && !v.desc.equals(v.channel)) {
+            line = line + "  \u00b7  " + v.desc.replace('\n', ' ');
+        }
+        setHero(v.key(), label, v.title, null, line, 0, null, v.heroArt());
+    }
+
+    private void videoMenu(final YouTube.Video v) {
+        final List<String> labels = new ArrayList<>();
+        final List<Runnable> actions = new ArrayList<>();
+        if (YouTube.installed(this, U.TIZENTUBE)) {
+            labels.add("Open in TizenTube Cobalt");
+            actions.add(() -> YouTube.open(this, v, U.TIZENTUBE));
+        }
+        final String st = YouTube.installedSmartTube(this);
+        if (st != null) {
+            labels.add("Open in SmartTube");
+            actions.add(() -> YouTube.open(this, v, st));
+        }
+        if (YouTube.installed(this, U.YOUTUBE)) {
+            labels.add("Open in YouTube");
+            actions.add(() -> YouTube.open(this, v, U.YOUTUBE));
+        }
+        labels.add("Refresh YouTube row");
+        actions.add(() -> { ytAt = 0; loadNuvio(true); Toast.makeText(this, "Refreshing YouTube\u2026", Toast.LENGTH_SHORT).show(); });
+        labels.add("YouTube & TizenTube settings");
+        actions.add(() -> startActivity(new Intent(this, SettingsActivity.class)));
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(v.title)
+                .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
+                .show();
     }
 
     private String remainingLine(Nuvio.Item it) {
@@ -1014,7 +1189,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             long left = Math.max(0, it.durationMs - it.positionMs);
             Calendar c = Calendar.getInstance();
             c.add(Calendar.MILLISECOND, (int) left);
-            remaining = Nuvio.duration(left) + " left · done by " + DateFormat.getTimeFormat(this).format(c.getTime());
+            remaining = Nuvio.duration(left) + " left \u00b7 done by " + DateFormat.getTimeFormat(this).format(c.getTime());
         }
         String logo = it.logo;
         setHero(it.key(), label, it.title, logo, line, it.progress(), remaining, Img.sized(it.art(), "w1280"));
@@ -1036,7 +1211,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private void fillServices() {
         svcRow.removeAllViews();
-        int th = V.dp(63), tw = V.dp(112);
+        int th = V.dp(56), tw = V.dp(100);
         addLiveTile(tw, th);
         for (final Streaming.Service sv : Streaming.ALL) {
             final FrameLayout t = new FrameLayout(this);
@@ -1046,7 +1221,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             V.round(t, 12);
             t.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                     new int[] {U.mix(sv.color, 0xFF000000, 0.55f), 0xFF08090C}));
-            final TextView name = V.text(this, sv.name, 12, 800, V.TEXT);
+            final TextView name = V.text(this, sv.name, 11.5f, 800, V.TEXT);
             name.setGravity(Gravity.CENTER);
             name.setMaxLines(2);
             t.addView(name, U.flp(U.MATCH, U.WRAP, Gravity.CENTER, 4, 0, 4, 0));
@@ -1070,7 +1245,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 if (has) {
                     playGif(t, gif, Streaming.gif(sv.key), tw, th);
                     setHero("svc:" + sv.key, "Streaming on Nuvio", sv.name, sv.logo,
-                            "Top 10 movies · Popular series · New releases", 0, null, sv.hero);
+                            "Top 10 movies \u00b7 Popular series \u00b7 New releases", 0, null, sv.hero);
                 } else if (gifHost == t) {
                     stopGif();
                 }
@@ -1090,11 +1265,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        col.setPadding(V.dp(14), 0, V.dp(10), 0);
-        TextView dot = V.caps(this, "● Live", 8.5f, 0xFFFF6B6B);
+        col.setPadding(V.dp(13), 0, V.dp(10), 0);
+        TextView dot = V.caps(this, "\u25cf Live", 8, 0xFFFF6B6B);
         dot.setSingleLine(true);
         col.addView(dot, new LinearLayout.LayoutParams(-2, -2));
-        TextView name = V.text(this, "TV Guide", 13, 800, V.TEXT);
+        TextView name = V.text(this, "TV Guide", 12.5f, 800, V.TEXT);
         name.setSingleLine(true);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-2, -2);
         np.topMargin = V.dp(2);
@@ -1114,7 +1289,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (has) {
                 stopGif();
                 setHero("svc:live", "Live TV", "TV Guide", null,
-                        "Channels with a full TV guide · watch here or in Nuvio", 0, null, null);
+                        "Channels with a full TV guide \u00b7 watch here or in Nuvio", 0, null, null);
             }
         });
         t.setOnClickListener(v -> startActivity(new Intent(this, GuideActivity.class)));
@@ -1153,25 +1328,25 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private void fillApps() {
         appsRow.removeAllViews();
         for (final Apps.App a : pinned()) {
-            LinearLayout p = V.pill(this, 42, 6, 16);
+            LinearLayout p = V.pill(this, 40, 6, 15);
             ImageView ic = V.image(this, ImageView.ScaleType.CENTER_CROP);
             ic.setImageDrawable(a.icon);
-            ic.setBackground(V.shape(V.GLASS_STRONG, 15, 0));
+            ic.setBackground(V.shape(V.GLASS_STRONG, 14, 0));
             V.circle(ic);
-            p.addView(ic, new LinearLayout.LayoutParams(V.dp(30), V.dp(30)));
-            p.addView(V.text(this, a.label, 11.5f, 600, V.TEXT), lp(U.WRAP, U.WRAP, 10, 0, 0, 0));
+            p.addView(ic, new LinearLayout.LayoutParams(V.dp(28), V.dp(28)));
+            p.addView(V.text(this, a.label, 11, 600, V.TEXT), lp(U.WRAP, U.WRAP, 9, 0, 0, 0));
             p.setContentDescription(a.label);
             p.setOnClickListener(v -> Apps.launch(this, a));
             p.setOnLongClickListener(v -> { appMenu(a); return true; });
             addToRow(appsRow, p);
         }
-        LinearLayout all = V.pill(this, 42, 6, 18);
+        LinearLayout all = V.pill(this, 40, 6, 16);
         FrameLayout dot = new FrameLayout(this);
-        dot.setBackground(V.shape(0x24FFFFFF, 15, 0));
+        dot.setBackground(V.shape(0x24FFFFFF, 14, 0));
         Icon g = new Icon(this, Icon.GRID4);
-        dot.addView(g, U.flp(V.dp(13), V.dp(13), Gravity.CENTER));
-        all.addView(dot, new LinearLayout.LayoutParams(V.dp(30), V.dp(30)));
-        all.addView(V.text(this, "All apps", 11.5f, 600, V.TEXT), lp(U.WRAP, U.WRAP, 10, 0, 0, 0));
+        dot.addView(g, U.flp(V.dp(12), V.dp(12), Gravity.CENTER));
+        all.addView(dot, new LinearLayout.LayoutParams(V.dp(28), V.dp(28)));
+        all.addView(V.text(this, "All apps", 11, 600, V.TEXT), lp(U.WRAP, U.WRAP, 9, 0, 0, 0));
         V.tint(all, V.TEXT);
         all.setOnClickListener(v -> startActivity(new Intent(this, AllAppsActivity.class)));
         addToRow(appsRow, all);
@@ -1212,20 +1387,37 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         });
     }
 
-    private void loadNuvio() {
+    private void loadNuvio(final boolean forceYt) {
         nuvioAt = System.currentTimeMillis();
         final boolean fill = prefs.getBoolean(U.P_HERO_FILL, true);
+        final boolean netflix = prefs.getBoolean(U.P_CW_NETFLIX, true);
+        final boolean needYt = forceYt || yt == null || System.currentTimeMillis() - ytAt > 10 * 60_000L;
         U.IO.execute(() -> {
-            final Nuvio.Result r = Nuvio.load(getApplicationContext(), fill);
+            final Nuvio.Result r = Nuvio.load(getApplicationContext(), fill, netflix);
             U.MAIN.post(() -> {
                 nuvio = r;
                 View f = getCurrentFocus();
                 boolean onCw = f != null && f.getParent() == cwRow;
                 fillContinue();
                 defaultFocusId = cwRow.getChildCount() > 0 ? cwRow.getChildAt(0).getId()
+                        : ytRow.getChildCount() > 0 ? ytRow.getChildAt(0).getId()
                         : svcRow.getChildCount() > 0 ? svcRow.getChildAt(0).getId() : defaultFocusId;
                 if (onCw || getCurrentFocus() == null) focusDefault();
             });
+            if (needYt && YouTube.rowEnabled(getApplicationContext())) {
+                ytAt = System.currentTimeMillis();
+                final YouTube.Result yr = YouTube.load(getApplicationContext(), r, forceYt);
+                U.MAIN.post(() -> {
+                    yt = yr;
+                    View f = getCurrentFocus();
+                    boolean onYt = f != null && f.getParent() == ytRow;
+                    fillYouTube();
+                    defaultFocusId = cwRow.getChildCount() > 0 ? cwRow.getChildAt(0).getId()
+                            : ytRow.getChildCount() > 0 ? ytRow.getChildAt(0).getId()
+                            : svcRow.getChildCount() > 0 ? svcRow.getChildAt(0).getId() : defaultFocusId;
+                    if (onYt || getCurrentFocus() == null) focusDefault();
+                });
+            }
         });
     }
 
@@ -1271,7 +1463,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             coldStart = false;
         }
         if (wall != null) wall.resume();
-        loadNuvio();
+        loadNuvio(false);
     }
 
     // ================================================================== ambient
@@ -1369,6 +1561,18 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             };
             cm.registerDefaultNetworkCallback(netCb);
         } catch (Throwable ignored) {}
+        try {
+            if (tvObserver == null) {
+                tvObserver = new android.database.ContentObserver(U.MAIN) {
+                    @Override public void onChange(boolean selfChange) {
+                        U.MAIN.removeCallbacks(tvReload);
+                        U.MAIN.postDelayed(tvReload, 800);
+                    }
+                };
+            }
+            getContentResolver().registerContentObserver(TvContract.WatchNextPrograms.CONTENT_URI, true, tvObserver);
+            getContentResolver().registerContentObserver(TvContract.PreviewPrograms.CONTENT_URI, true, tvObserver);
+        } catch (Throwable ignored) {}
     }
 
     private void unregisterReceivers() {
@@ -1377,6 +1581,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         try { unregisterReceiver(timeRx); } catch (Throwable ignored) {}
         try { unregisterReceiver(pkgRx); } catch (Throwable ignored) {}
         try { if (netCb != null) ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(netCb); } catch (Throwable ignored) {}
+        try { if (tvObserver != null) getContentResolver().unregisterContentObserver(tvObserver); } catch (Throwable ignored) {}
+        U.MAIN.removeCallbacks(tvReload);
         netCb = null;
     }
 

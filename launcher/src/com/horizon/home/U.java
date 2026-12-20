@@ -47,11 +47,22 @@ final class U {
     static final String P_GREET = "greet";
     static final String P_GLASS = "glass";
     static final String P_SOUND = "scene_sound";
+    static final String P_CW_NETFLIX = "cw_netflix";
+    static final String P_YT_ROW = "yt_row";
+    static final String P_YT_SOURCE = "yt_source";     // "both" | "rss" | "tv"
+    static final String P_YT_PLAYER = "yt_player";     // "auto" | "tizentube" | "youtube" | "smarttube"
+    static final String P_YT_CHANNELS = "yt_channels"; // newline-separated channel entries
 
     static final String MODE_SCENES = "scenes";
     static final String MODE_NUVIO = "nuvio";
 
     static final String NUVIO = "com.nuvio.tv";
+    static final String NETFLIX = "com.netflix.ninja";
+    static final String YOUTUBE = "com.google.android.youtube.tv";
+    static final String TIZENTUBE = "io.gh.reisxd.tizentube.cobalt";
+    static final String SMARTTUBE_STABLE = "org.smarttube.stable";
+    static final String SMARTTUBE_BETA = "com.liskovsoft.smarttubetv.beta";
+    static final String SMARTTUBE_LEGACY = "com.teamsmart.videomanager.tv";
 
     private U() {}
 
