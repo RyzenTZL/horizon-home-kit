@@ -56,7 +56,7 @@ final class U {
     static final String MODE_SCENES = "scenes";
     static final String MODE_NUVIO = "nuvio";
 
-    static final String NUVIO = "com.nuvio.tv";
+    static String NUVIO = "com.nuvio.tv"; // chosen in Horizon settings
     static final String NETFLIX = "com.netflix.ninja";
     static final String YOUTUBE = "com.google.android.youtube.tv";
     static final String TIZENTUBE = "io.gh.reisxd.tizentube.cobalt";
@@ -72,6 +72,7 @@ final class U {
         W = Math.max(dm.widthPixels, dm.heightPixels);
         H = Math.min(dm.widthPixels, dm.heightPixels);
         k = W / 1280f;
+        NUVIO = prefs(a).getString("nuvio_pkg", "com.nuvio.tv");
     }
 
     static int s(float v) { return Math.round(v * k); }
