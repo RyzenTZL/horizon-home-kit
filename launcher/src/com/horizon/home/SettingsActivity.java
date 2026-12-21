@@ -141,12 +141,17 @@ public class SettingsActivity extends Activity {
         section("TV CHANGES");
         action("Ad & tracker blocking", () -> dnsOn() ? "On \u00b7 NextDNS" : "Off", () -> {
             final boolean on = dnsOn();
+            if (!on && !NextDnsStats.profile(this).matches("[A-Za-z0-9]+")) {
+                Toast.makeText(this, "Set your NextDNS profile ID in Horizon first", Toast.LENGTH_LONG).show();
+                return;
+            }
             confirmRun(on ? "Turn off ad & tracker blocking?" : "Turn ad & tracker blocking back on?",
                     on ? "The TV goes back to its normal DNS. Ads and trackers will load again."
                        : "Lookups are encrypted and filtered by your NextDNS profile again.",
                     on ? "settings delete global private_dns_mode; settings delete global private_dns_specifier"
                        : "settings put global private_dns_specifier " + NextDnsStats.profile(this) + ".dns.nextdns.io; settings put global private_dns_mode hostname");
         });
+        if ("XGIMI".equalsIgnoreCase(android.os.Build.MANUFACTURER)) {
         action("Power button", () -> fullOff() ? "Full shutdown \u00b7 logo on every start" : "Quick standby", () -> {
             final boolean full = fullOff();
             confirmRun(full ? "Switch Power Off to quick standby?" : "Make Power Off a full shutdown?",
@@ -154,6 +159,7 @@ public class SettingsActivity extends Activity {
                          : "Every Power Off uses XGIMI's own shutdown (cover closes). The XGIMI logo plays each time, but starting takes about 30\u201340 seconds.",
                     full ? "settings delete system power_key_definition" : "settings put system power_key_definition 1");
         });
+        }
         action("Animation speed", () -> fastAnim() ? "Fast (0.5\u00d7)" : "Normal", () -> {
             final boolean fast = fastAnim();
             confirmRun(fast ? "Back to normal animation speed?" : "Use fast animations?",
@@ -192,7 +198,7 @@ public class SettingsActivity extends Activity {
         action("Install Live TV in Nuvio", () -> "Adds the addon with the TV GUIDE link to the Nuvio profile in use", this::installLiveTv);
 
         section("GENERAL");
-        action("Nuvio app", () -> U.NUVIO, this::nextNuvio);
+        action("Nuvio app", () -> nuvioLabel(U.NUVIO) + " \u00b7 " + U.NUVIO, this::chooseNuvio);
         choice("Ambient mode after", U.P_AMBIENT_MIN, 3,
                 new int[] {0, 1, 3, 5, 10, 20}, new String[] {"Never", "1 minute", "3 minutes", "5 minutes", "10 minutes", "20 minutes"});
         toggle("Show greeting", null, U.P_GREET, true);
@@ -202,18 +208,38 @@ public class SettingsActivity extends Activity {
         action("About", () -> "Version " + version() + "  ·  ad-free home for your XGIMI", null);
     }
 
-    /** Cycle through the installed Nuvio builds (any package starting with com.nuvio). */
-    private void nextNuvio() {
-        List<String> found = new ArrayList<>();
-        for (android.content.pm.ApplicationInfo ai : getPackageManager().getInstalledApplications(0))
-            if (ai.packageName.startsWith("com.nuvio")) found.add(ai.packageName);
-        if (found.isEmpty()) {
+    /** Lists every installed Nuvio build (package starting with com.nuvio) and saves the pick. */
+    private void chooseNuvio() {
+        PackageManager pm = getPackageManager();
+        final List<String> pkgs = new ArrayList<>();
+        for (android.content.pm.ApplicationInfo ai : pm.getInstalledApplications(0))
+            if (ai.packageName.startsWith("com.nuvio")) pkgs.add(ai.packageName);
+        if (pkgs.isEmpty()) {
             Toast.makeText(this, "No Nuvio app found", Toast.LENGTH_SHORT).show();
             return;
         }
-        java.util.Collections.sort(found);
-        U.NUVIO = found.get((found.indexOf(U.NUVIO) + 1) % found.size());
-        prefs.edit().putString("nuvio_pkg", U.NUVIO).apply();
+        java.util.Collections.sort(pkgs);
+        String[] items = new String[pkgs.size()];
+        for (int i = 0; i < items.length; i++) items[i] = nuvioLabel(pkgs.get(i)) + "\n" + pkgs.get(i);
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Open titles in")
+                .setSingleChoiceItems(items, pkgs.indexOf(U.NUVIO), (dialog, which) -> {
+                    U.NUVIO = pkgs.get(which);
+                    prefs.edit().putString("nuvio_pkg", U.NUVIO).apply();
+                    for (Runnable r : refreshers) r.run();
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private String nuvioLabel(String pkg) {
+        try {
+            PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (PackageManager.NameNotFoundException e) {
+            return "Not installed";
+        }
     }
 
     private void installLiveTv() {

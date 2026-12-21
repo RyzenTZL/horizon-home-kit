@@ -266,7 +266,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         String m = i.getStringExtra("mode");
         if (U.MODE_NUVIO.equals(m) || U.MODE_SCENES.equals(m)) U.prefs(this).edit().putString(U.P_MODE, m).apply();
         String nid = i.getStringExtra("nextdns_id"), nkey = i.getStringExtra("nextdns_key");
-        if (nid != null) U.prefs(this).edit().putString("nextdns_id", nid.trim()).apply();
+        if (nid != null && nid.trim().matches("[A-Za-z0-9]*")) U.prefs(this).edit().putString("nextdns_id", nid.trim()).apply();
         if (nkey != null) U.prefs(this).edit().putString("nextdns_key", nkey.trim()).apply();
         String os = i.getStringExtra("open_service");
         if (os != null) startActivity(new Intent(this, ServiceActivity.class).putExtra("service", os));

@@ -15,7 +15,6 @@ public class HomeButtonService extends AccessibilityService {
     }
 
     @Override public boolean onKeyEvent(KeyEvent e) {
-        android.util.Log.i("HorizonHomeKey", "key " + e.getKeyCode() + " action " + e.getAction());
         if (e.getKeyCode() != KeyEvent.KEYCODE_HOME) return false;
         if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) goHome();
         return true;
