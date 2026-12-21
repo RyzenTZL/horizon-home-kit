@@ -18,7 +18,7 @@
 ## 0. Ask first
 
 Ask the user, in one message:
-- What TV device? (Android TV / Google TV / XGIMI projector / other). Android 8+ is needed for Horizon Home.
+- What TV device? (Android TV / Google TV / XGIMI device / other). Android 8+ is needed for Horizon Home.
 - Which parts do they want?
   - **A. Horizon Home** — the ad-free home screen (with the Live TV guide)
   - **B. Live TV addon** for Nuvio (their own free Cloudflare Worker)
@@ -61,7 +61,7 @@ Follow `livetv-addon/README.md`:
 
 1. Get `HorizonHome.apk` from this repo's **Releases → latest** (or build it: `launcher/build.sh`, needs JDK 17 + Android SDK build-tools and platform 30). Put it in the `windows` folder.
 2. Run `install-horizon.bat`. It installs the app, grants its permissions, backs up the current home screen and Home-button setting, makes Horizon the home screen, and passes the keys from `config.bat`.
-3. On the TV: if it asks **"Allow network debugging?"** again (Horizon uses it for the memory panel and the in-app projector settings), the user allows it.
+3. On the TV: if it asks **"Allow network debugging?"** again (Horizon uses it for the memory panel and the in-app TV settings), the user allows it.
 4. Check with a screenshot. Undo any time: `use-original-home.bat` (or `uninstall-horizon.bat`).
 
 What the user gets is described in the README. The Live TV tile is the first tile in "Streaming services".

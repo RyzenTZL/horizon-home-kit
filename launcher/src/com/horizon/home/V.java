@@ -28,11 +28,12 @@ final class V {
     private V() {}
 
     static int BG = 0xFF15171C;
-    static final int TEXT = 0xFFF4F5F7;
-    static final int INK = 0xFF111318;
-    static final int GLASS = 0x14FFFFFF;
-    static final int GLASS_STRONG = 0x1FFFFFFF;
-    static final int LINE = 0x29FFFFFF;
+    static int TEXT = 0xFFF4F5F7;
+    static int INK = 0xFF111318;
+    static int GLASS = 0x14FFFFFF;
+    static int GLASS_STRONG = 0x1FFFFFFF;
+    static int LINE = 0x29FFFFFF;
+    static boolean darkMode = true;
 
     /** Themes: id, name, background, accent. "ember" is the Mars-orange house theme. */
     static final String[][] THEMES = {
@@ -54,7 +55,36 @@ final class V {
 
     static void loadTheme(Context c) {
         String id = U.prefs(c).getString("theme", "ember");
-        for (String[] t : THEMES) if (t[0].equals(id)) { BG = Color.parseColor(t[2]); themeAccent = Color.parseColor(t[3]); return; }
+        for (String[] t : THEMES) if (t[0].equals(id)) {
+            BG = Color.parseColor(t[2]);
+            themeAccent = Color.parseColor(t[3]);
+            break;
+        }
+        darkMode = U.prefs(c).getBoolean("dark_mode", true);
+        if (darkMode) {
+            TEXT = 0xFFF4F5F7;
+            INK = 0xFF111318;
+            GLASS = 0x14FFFFFF;
+            GLASS_STRONG = 0x1FFFFFFF;
+            LINE = 0x29FFFFFF;
+        } else {
+            BG = 0xFFF1F3F5;
+            TEXT = 0xFF17191E;
+            INK = 0xFF111318;
+            GLASS = 0xDFFFFFFF;
+            GLASS_STRONG = 0xFFFFFFFF;
+            LINE = 0x28000000;
+        }
+    }
+
+    static int textColor(Context context, int color) {
+        if (darkMode || color == themeAccent || (artAccent != null && color == artAccent)) return color;
+        int red = Color.red(color), green = Color.green(color), blue = Color.blue(color);
+        if (Math.max(red, Math.max(green, blue)) > 190
+                && Math.max(red, Math.max(green, blue)) - Math.min(red, Math.min(green, blue)) < 28) {
+            return Color.argb(Color.alpha(color), 0x17, 0x19, 0x1E);
+        }
+        return color;
     }
 
     static float scale = 1f;
@@ -92,7 +122,7 @@ final class V {
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(sp));
         t.setTypeface(font(c, weight));
-        t.setTextColor(color);
+        t.setTextColor(textColor(c, color));
         t.setIncludeFontPadding(false);
         return t;
     }
@@ -159,7 +189,7 @@ final class V {
         if (v instanceof TextView) {
             TextView t = (TextView) v;
             Object dim = t.getTag(R_DIM);
-            t.setTextColor(dim != null ? U.alpha(color, (Float) dim) : color);
+            t.setTextColor(textColor(c, dim != null ? U.alpha(color, (Float) dim) : color));
         } else if (v instanceof Icon) {
             ((Icon) v).setColor(color);
         } else if (v instanceof ViewGroup) {
@@ -182,7 +212,7 @@ final class V {
     }
 
     /** Round glass icon button (30 dp), white when focused. */
-    /** Shrinks the whole page a little so edges and focus rings stay on the physical screen (projector overscan). */
+    /** Shrinks the whole page a little so edges and focus rings stay on the TV screen. */
     /**
      * Focused items grow a little and their outline sits on their edge, so no container may cut them off:
      * every container stops clipping at its padding, and non-scrolling containers stop clipping children.

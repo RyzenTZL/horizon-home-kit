@@ -15,7 +15,7 @@ final class Icon extends View {
 
     private int type;
     private int level = 4;
-    private int color = 0xFFFFFFFF;
+    private int color = V.TEXT;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();

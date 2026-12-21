@@ -19,6 +19,7 @@
     <uses-permission android:name="android.permission.DUMP" />
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <queries>
         <intent>
@@ -80,10 +81,15 @@
                 android:resource="@xml/home_button_service" />
         </service>
 
+        <receiver
+            android:name=".IconPackInstallReceiver"
+            android:exported="false" />
+
         <activity
             android:name=".AllAppsActivity"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:theme="@style/AllApps"
             android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode" />
 

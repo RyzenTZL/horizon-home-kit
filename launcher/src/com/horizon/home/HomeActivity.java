@@ -129,7 +129,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         @Override public void onReceive(Context c, Intent i) { updateClock(); }
     };
     private final BroadcastReceiver pkgRx = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { loadApps(); }
+        @Override public void onReceive(Context c, Intent i) {
+            String pkg = i.getData() == null ? null : i.getData().getSchemeSpecificPart();
+            if (pkg != null) IconPacks.clearCache(pkg);
+            loadApps();
+        }
     };
 
     // ================================================================== lifecycle
@@ -233,7 +237,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
         if (key == null || key.startsWith("last_") || key.startsWith("count_") || key.equals("svc")) return;
-        if (U.P_MODE.equals(key) || "edge".equals(key) || "theme".equals(key) || "art_colours".equals(key)) {
+        if (U.P_MODE.equals(key) || "edge".equals(key) || "theme".equals(key)
+                || "dark_mode".equals(key) || "art_colours".equals(key)) {
             V.loadTheme(this);
             if (player != null) player.stop();
             build();
@@ -250,7 +255,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             ytAt = 0;
             fillYouTube();
             loadNuvio(false);
-        } else if (key.startsWith("cat_") || key.startsWith("hide_") || key.startsWith("pin_")) {
+        } else if (IconPacks.PREF_PACK.equals(key)
+                || key.startsWith("cat_") || key.startsWith("hide_") || key.startsWith("pin_")) {
             loadApps();
         }
     }
@@ -394,7 +400,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         menu.addView(chev, new LinearLayout.LayoutParams(V.dp(11), V.dp(11)));
         V.tint(menu, V.TEXT);
         menu.setContentDescription("Customise Home");
-        menu.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        menu.setOnClickListener(v -> openSettings());
         LinearLayout left = U.row(this);
         left.addView(menu, new LinearLayout.LayoutParams(U.WRAP, V.dp(34)));
         bar.addView(left, U.flp(U.WRAP, U.WRAP, Gravity.START | Gravity.CENTER_VERTICAL));
@@ -433,7 +439,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         });
         memRow.setOnClickListener(v -> freeUpMemory());
 
-        // Right: privacy pill + HDMI, Wi-Fi, projector settings
+        // Right: privacy pill + HDMI, Wi-Fi, TV settings
         LinearLayout right = U.row(this);
         right.setClipChildren(false);
         LinearLayout priv = V.pill(this, 30, 12, 14);
@@ -455,7 +461,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         View wifi = V.iconButton(this, wifiIcon, "Wi-Fi");
         wifi.setOnClickListener(v -> openSetting(Settings.ACTION_WIFI_SETTINGS));
         right.addView(wifi, lp(V.dp(30), V.dp(30), 9, 0, 0, 0));
-        right.addView(roundButton(Icon.GEAR, "Projector settings", v -> openProjectorSettings()), lp(V.dp(30), V.dp(30), 9, 0, 0, 0));
+        right.addView(roundButton(Icon.GEAR, "TV settings", v -> openTvSettings()), lp(V.dp(30), V.dp(30), 9, 0, 0, 0));
         bar.addView(right, U.flp(U.WRAP, U.WRAP, Gravity.END | Gravity.CENTER_VERTICAL));
     }
 
@@ -591,7 +597,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             String msg;
             if ("waiting".equals(AdbLocal.state)) msg = "On screen now: \u201cAllow network debugging?\u201d \u2014 tick Always allow and choose Allow. Horizon only uses it to read memory and close background apps.";
             else if ("denied".equals(AdbLocal.state)) msg = "Permission was declined. Open this again to get the prompt back.";
-            else msg = "Network debugging is off on the projector, so per-app memory can't be read. Turn it on in Developer options to see it here.";
+            else msg = "Network debugging is off on the TV, so per-app memory can't be read. Turn it on in Developer options to see it here.";
             memPanel.addView(V.dim(V.text(this, msg, 10, 500, V.TEXT), 0.8f), lp(U.MATCH, U.WRAP, 0, 12, 0, 0));
         } else if (st != null) {
             memPanel.addView(V.dim(V.caps(this, "Using the most", 8, V.TEXT), 0.6f), lp(U.WRAP, U.WRAP, 0, 14, 0, 6));
@@ -655,7 +661,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
         java.text.NumberFormat nf = java.text.NumberFormat.getIntegerInstance();
         panel.addView(V.text(this, nf.format(st.blocked) + " trackers stopped at the door.", 14, 800, V.TEXT), lp(U.WRAP, U.WRAP, 0, 12, 0, 0));
-        TextView body = V.dim(V.text(this, "Every lookup your projector makes is encrypted and filtered before it leaves the house. Ads and trackers never get an answer.", 9, 500, V.TEXT), 0.7f);
+        TextView body = V.dim(V.text(this, "Every lookup your TV makes is encrypted and filtered before it leaves the house. Ads and trackers never get an answer.", 9, 500, V.TEXT), 0.7f);
         body.setLineSpacing(V.dpf(2), 1f);
         panel.addView(body, lp(U.MATCH, U.WRAP, 0, 6, 0, 0));
 
@@ -1126,7 +1132,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 V.stylePill(p, has, r, null);
                 if (has) setHero("yt:setup", player, emptyTitle, null, emptySubtitle, 0, null, null);
             });
-            p.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+            p.setOnClickListener(v -> openSettings());
             addToRow(ytRow, p);
             return;
         }
@@ -1192,7 +1198,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         labels.add("Refresh YouTube row");
         actions.add(() -> { ytAt = 0; loadNuvio(true); Toast.makeText(this, "Refreshing YouTube\u2026", Toast.LENGTH_SHORT).show(); });
         labels.add("YouTube & TizenTube settings");
-        actions.add(() -> startActivity(new Intent(this, SettingsActivity.class)));
+        actions.add(() -> openSettings());
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(v.title)
                 .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
@@ -1371,8 +1377,24 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         all.addView(dot, new LinearLayout.LayoutParams(V.dp(28), V.dp(28)));
         all.addView(V.text(this, "All apps", 11, 600, V.TEXT), lp(U.WRAP, U.WRAP, 9, 0, 0, 0));
         V.tint(all, V.TEXT);
-        all.setOnClickListener(v -> startActivity(new Intent(this, AllAppsActivity.class)));
+        all.setOnClickListener(v -> openAllApps());
         addToRow(appsRow, all);
+    }
+
+    private void openAllApps() {
+        Bitmap backdrop = Glass.blurredSnapshot(root);
+        Intent intent = new Intent(this, AllAppsActivity.class);
+        if (backdrop != null) intent.putExtra("home_background", backdrop);
+        startActivity(intent);
+        overridePendingTransition(0, 0);
+    }
+
+    private void openSettings() {
+        Bitmap backdrop = Glass.blurredSnapshot(root);
+        Intent intent = new Intent(this, SettingsActivity.class);
+        if (backdrop != null) intent.putExtra("home_background", backdrop);
+        startActivity(intent);
+        overridePendingTransition(0, 0);
     }
 
     /** Pinned apps: your own pins first, otherwise your most-used apps (Nuvio always first). */
@@ -1614,7 +1636,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (!Apps.start(this, new Intent(action))) Apps.start(this, new Intent(Settings.ACTION_SETTINGS));
     }
 
-    private void openProjectorSettings() {
+    private void openTvSettings() {
         Intent i = new Intent(Intent.ACTION_MAIN);
         i.setComponent(new ComponentName("com.android.tv.settings", "com.android.tv.settings.MainSettings"));
         if (!Apps.start(this, i)) openSetting(Settings.ACTION_SETTINGS);

@@ -52,6 +52,27 @@ final class Glass {
 
     static void setSource(Source s) { source = s; }
 
+    static Bitmap blurredSnapshot(View sourceView) {
+        int width = sourceView.getWidth(), height = sourceView.getHeight();
+        if (width <= 0 || height <= 0) return null;
+        Bitmap snapshot = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(snapshot);
+        canvas.scale(BW / (float) width, BH / (float) height);
+        sourceView.draw(canvas);
+
+        int[] pixels = new int[BW * BH];
+        int[] scratch = new int[BW * BH];
+        snapshot.getPixels(pixels, 0, BW, 0, 0, BW, BH);
+        int radius = U.prefs(sourceView.getContext()).getInt("blur_amount", 8);
+        int style = U.prefs(sourceView.getContext()).getInt("blur_style", 1);
+        int passes = style == 0 ? 1 : style == 2 ? 3 : 2;
+        if (radius > 0) {
+            for (int i = 0; i < passes; i++) boxBlur(pixels, scratch, BW, BH, radius);
+        }
+        snapshot.setPixels(pixels, 0, BW, 0, 0, BW, BH);
+        return snapshot;
+    }
+
     static void setEnabled(boolean e) {
         enabled = e;
         invalidateAll();

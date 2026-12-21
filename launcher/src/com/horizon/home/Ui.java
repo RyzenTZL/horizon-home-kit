@@ -143,14 +143,14 @@ final class Ui {
 
     static void stylePill(TextView t, boolean focused, boolean selected) {
         if (focused) {
-            t.setBackground(U.round(0xFFFFFFFF, 18));
-            t.setTextColor(0xFF111216);
+            t.setBackground(U.round(V.darkMode ? 0xFFFFFFFF : 0xFF17191E, 18));
+            t.setTextColor(V.textColor(t.getContext(), V.darkMode ? 0xFF111216 : 0xFFFFFFFF));
         } else if (selected) {
-            t.setBackground(U.ring(0x26FFFFFF, 0x40FFFFFF, 1, 18));
-            t.setTextColor(0xFFFFFFFF);
+            t.setBackground(U.ring(V.GLASS, V.LINE, 1, 18));
+            t.setTextColor(V.textColor(t.getContext(), 0xFFFFFFFF));
         } else {
             t.setBackground(new ColorDrawable(Color.TRANSPARENT));
-            t.setTextColor(0xB3FFFFFF);
+            t.setTextColor(V.textColor(t.getContext(), 0xB3FFFFFF));
         }
     }
 
@@ -165,8 +165,8 @@ final class Ui {
         int is = Math.round(s * 0.52f);
         b.addView(icon, U.flp(is, is, Gravity.CENTER));
         b.setOnFocusChangeListener((v, has) -> {
-            v.setBackground(has ? U.round(0xFFFFFFFF, sizeUnits / 2f) : null);
-            icon.setColor(has ? 0xFF111216 : 0xFFFFFFFF);
+            v.setBackground(has ? U.round(V.darkMode ? 0xFFFFFFFF : 0xFF17191E, sizeUnits / 2f) : null);
+            icon.setColor(has ? (V.darkMode ? 0xFF111216 : 0xFFFFFFFF) : V.TEXT);
             v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f).setDuration(140).start();
         });
         return b;
@@ -181,19 +181,21 @@ final class Ui {
         final TextView t = U.text(c, label, 15, 0xFFFFFFFF, U.MED);
         if (icon != null) b.addView(icon, U.llp(U.s(18), U.s(18), 0, 0, 10, 0));
         b.addView(t);
-        final Drawable normal = primary ? U.round(0xF2FFFFFF, 24) : U.ring(0x33FFFFFF, 0x55FFFFFF, 1, 24);
+        final Drawable normal = primary
+                ? U.round(V.darkMode ? 0xF2FFFFFF : 0xE817191E, 24)
+                : U.ring(V.GLASS, V.LINE, 1, 24);
         b.setBackground(normal);
-        t.setTextColor(primary ? 0xFF101114 : 0xFFFFFFFF);
-        if (icon != null) icon.setColor(primary ? 0xFF101114 : 0xFFFFFFFF);
+        t.setTextColor(V.textColor(c, primary ? 0xFF101114 : 0xFFFFFFFF));
+        if (icon != null) icon.setColor(V.textColor(c, primary ? 0xFF101114 : 0xFFFFFFFF));
         b.setOnFocusChangeListener((v, has) -> {
             if (has) {
-                v.setBackground(U.ring(primary ? 0xFFFFFFFF : 0xFFFFFFFF, accent, 2.5f, 24));
-                t.setTextColor(0xFF101114);
-                if (icon != null) icon.setColor(0xFF101114);
+                v.setBackground(U.ring(V.darkMode ? 0xFFFFFFFF : 0xFF17191E, accent, 2.5f, 24));
+                t.setTextColor(V.textColor(c, V.darkMode ? 0xFF101114 : 0xFFFFFFFF));
+                if (icon != null) icon.setColor(V.darkMode ? 0xFF101114 : 0xFFFFFFFF);
             } else {
                 v.setBackground(normal);
-                t.setTextColor(primary ? 0xFF101114 : 0xFFFFFFFF);
-                if (icon != null) icon.setColor(primary ? 0xFF101114 : 0xFFFFFFFF);
+                t.setTextColor(V.textColor(c, primary ? 0xFF101114 : 0xFFFFFFFF));
+                if (icon != null) icon.setColor(V.textColor(c, primary ? 0xFF101114 : 0xFFFFFFFF));
             }
             v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f).setDuration(140).start();
         });

@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -30,7 +31,25 @@ public class AllAppsActivity extends Activity {
         V.init(this);
         prefs = U.prefs(this);
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(V.BG);
+        Bitmap backdrop = (Bitmap) getIntent().getParcelableExtra("home_background");
+        if (backdrop != null) {
+            ImageView image = V.image(this, ImageView.ScaleType.CENTER_CROP);
+            image.setImageBitmap(backdrop);
+            root.addView(image, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+            View scrim = new View(this);
+            int blurStyle = prefs.getInt("blur_style", 1);
+            scrim.setBackgroundColor(V.darkMode
+                    ? (blurStyle == 0 ? 0x65070A10 : 0x48070A10)
+                    : (blurStyle == 0 ? 0x55FFFFFF : 0x42FFFFFF));
+            root.addView(scrim, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+            if (blurStyle == 2) {
+                root.addView(Ui.gradient(this, GradientDrawable.Orientation.TOP_BOTTOM,
+                        0x30FFFFFF, 0x04FFFFFF, 0x10000000),
+                        new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+            }
+        } else {
+            root.setBackgroundColor(V.BG);
+        }
         View glow = Ui.gradient(this, GradientDrawable.Orientation.BL_TR, U.alpha(V.accent(), 0.10f), 0x00000000, 0x00000000);
         root.addView(glow, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
         ScrollView sv = new ScrollView(this);
@@ -45,10 +64,23 @@ public class AllAppsActivity extends Activity {
         root.addView(sv, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
         setContentView(root);
         V.fit(this, 1);
+        root.setAlpha(0f);
+        root.setTranslationY(U.f(10));
+        root.animate().alpha(1f).translationY(0).setDuration(180)
+                .setInterpolator(new DecelerateInterpolator()).start();
         U.IO.execute(() -> {
             final List<Apps.App> apps = Apps.load(getApplicationContext());
             U.MAIN.post(() -> build(apps));
         });
+    }
+
+    @Override public void onBackPressed() {
+        View root = getWindow().getDecorView().findViewById(android.R.id.content);
+        root.animate().alpha(0f).translationY(U.f(8)).setDuration(120)
+                .withEndAction(() -> {
+                    finish();
+                    overridePendingTransition(0, 0);
+                }).start();
     }
 
     private void build(List<Apps.App> apps) {
@@ -90,7 +122,7 @@ public class AllAppsActivity extends Activity {
         t.setFocusable(true);
         t.setFocusableInTouchMode(true);
         V.round(t, 14);
-        if (a.banner != null) {
+        if (a.banner != null && !a.themedIcon) {
             t.setBackgroundColor(0xFF1A1C22);
             ImageView iv = V.image(this, ImageView.ScaleType.CENTER_CROP);
             iv.setImageDrawable(a.banner);
@@ -102,7 +134,8 @@ public class AllAppsActivity extends Activity {
             iv.setImageDrawable(a.icon);
             int is = Math.round(h * 0.42f);
             t.addView(iv, U.flp(is, is, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, h * 0.14f / U.k, 0, 0));
-            TextView tv = V.text(this, a.label, 12, 600, V.TEXT);
+            TextView tv = V.text(this, a.label, 12, 600, 0xFFFFFFFF);
+            tv.setTextColor(0xFFFFFFFF);
             tv.setGravity(Gravity.CENTER);
             V.ellipsize(tv);
             t.addView(tv, U.flp(U.MATCH, U.WRAP, Gravity.BOTTOM, 8, 0, 8, 9));

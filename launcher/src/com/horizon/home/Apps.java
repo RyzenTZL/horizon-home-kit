@@ -35,6 +35,7 @@ final class Apps {
         Drawable banner;
         Drawable icon;
         String category;
+        boolean themedIcon;
         int color = 0xFF2A2F3A;
     }
 
@@ -105,6 +106,9 @@ final class Apps {
             try { a.banner = pm.getApplicationBanner(pkg); } catch (Throwable ignored) {}
         }
         try { a.icon = ri.loadIcon(pm); } catch (Throwable ignored) {}
+        Drawable originalIcon = a.icon;
+        a.icon = IconPacks.apply(c, a.component, originalIcon);
+        a.themedIcon = a.icon != originalIcon;
         a.category = prefs.getString("cat_" + pkg, null);
         if (a.category == null) a.category = guess(ri.activityInfo.applicationInfo, pkg);
         a.color = dominant(a.icon);

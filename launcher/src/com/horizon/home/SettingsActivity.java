@@ -24,9 +24,12 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -37,9 +40,11 @@ import java.util.Set;
 /** Home settings: switch between Scenes and Nuvio Hero Wall, plus the details of each. */
 public class SettingsActivity extends Activity {
     private static final int REQUEST_YT_IMPORT = 741;
+    private static final int REQUEST_ICON_PACK_FILE = 742;
 
     private SharedPreferences prefs;
     private LinearLayout list;
+    private ScrollView settingsScroll;
     private final List<Runnable> refreshers = new ArrayList<>();
     private int accent = 0xFFFFB36B;
 
@@ -51,23 +56,42 @@ public class SettingsActivity extends Activity {
         accent = V.themeAccent;
 
         FrameLayout root = new FrameLayout(this);
-        View dim = Ui.gradient(this, GradientDrawable.Orientation.RIGHT_LEFT, 0xCC000000, 0x8C000000, 0x33000000);
+        Bitmap backdrop = (Bitmap) getIntent().getParcelableExtra("home_background");
+        if (backdrop != null) {
+            ImageView image = V.image(this, ImageView.ScaleType.CENTER_CROP);
+            image.setImageBitmap(backdrop);
+            root.addView(image, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        }
+        int blurStyle = prefs.getInt("blur_style", 1);
+        View dim = V.darkMode
+                ? Ui.gradient(this, GradientDrawable.Orientation.RIGHT_LEFT, 0xCC000000, 0x8C000000, 0x33000000)
+                : Ui.gradient(this, GradientDrawable.Orientation.RIGHT_LEFT, 0x33000000, 0x22000000, 0x00000000);
         root.addView(dim, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        if (blurStyle == 2) {
+            root.addView(Ui.gradient(this, GradientDrawable.Orientation.TOP_BOTTOM,
+                    0x26FFFFFF, 0x04FFFFFF, 0x10000000),
+                    new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        }
 
         FrameLayout panel = new FrameLayout(this);
         panel.setBackground(V.shape(U.alpha(U.mix(V.BG, 0xFFFFFFFF, 0.1f), 0.95f), 20, V.LINE));
         panel.setElevation(U.f(20));
-        root.addView(panel, U.flp(U.s(600), U.MATCH, Gravity.END, 0, 24, 24, 24));
+        int panelWidth = Math.min(U.W - U.s(32),
+                Math.max(U.s(480), Math.min(U.s(760), Math.round(U.W * 0.52f))));
+        root.addView(panel, U.flp(panelWidth, U.MATCH, Gravity.END, 0, 24, 24, 24));
 
-        ScrollView sv = new ScrollView(this);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.setVerticalFadingEdgeEnabled(true);
-        sv.setFadingEdgeLength(U.s(40));
-        sv.setClipToPadding(false);
+        settingsScroll = new ScrollView(this);
+        settingsScroll.setVerticalScrollBarEnabled(false);
+        settingsScroll.setVerticalFadingEdgeEnabled(true);
+        settingsScroll.setFadingEdgeLength(U.s(40));
+        settingsScroll.setClipToPadding(false);
+        settingsScroll.setFillViewport(true);
+        settingsScroll.setSmoothScrollingEnabled(true);
         list = U.col(this);
         list.setPadding(U.s(34), U.s(30), U.s(34), U.s(40));
-        sv.addView(list, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
-        panel.addView(sv, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        list.setClipChildren(false);
+        settingsScroll.addView(list, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
+        panel.addView(settingsScroll, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
         setContentView(root);
         build();
     }
@@ -75,6 +99,7 @@ public class SettingsActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         for (Runnable r : refreshers) r.run();
+        resumePendingIconInstall();
     }
 
     private void build() {
@@ -101,18 +126,23 @@ public class SettingsActivity extends Activity {
         action("Import subscriptions.csv", () -> "Choose a file or enter a path", this::importYtCsv);
         buildYouTubeStatus();
 
-        section("LOOK");
+        section("CUSTOMISATION");
         choice("Screen edge margin", "edge", 64, new int[] {48, 64, 80, 96},
                 new String[] {"Small", "Medium", "Large", "Extra large"});
         action("Theme", () -> themeName(), this::nextTheme);
+        action("Icon pack", () -> IconPacks.selectedLabel(this), this::chooseIconPack);
+        slider("Background blur", "blur_amount", 12, 8);
+        choice("Blur style", "blur_style", 1, new int[] {0, 1, 2},
+                new String[] {"Normal", "Glass", "Liquid glass"});
+        toggle("Dark mode", "Use a dark palette across Horizon", "dark_mode", true);
         toggle("Colours from artwork", "The accent glows in the colours of what's on screen", "art_colours", true);
         toggle("Weather", "Temperature next to the clock (Open-Meteo, no account)", "weather", true);
 
-        section("PROJECTOR CHANGES");
+        section("TV CHANGES");
         action("Ad & tracker blocking", () -> dnsOn() ? "On \u00b7 NextDNS" : "Off", () -> {
             final boolean on = dnsOn();
             confirmRun(on ? "Turn off ad & tracker blocking?" : "Turn ad & tracker blocking back on?",
-                    on ? "The projector goes back to its normal DNS. Ads and trackers will load again."
+                    on ? "The TV goes back to its normal DNS. Ads and trackers will load again."
                        : "Lookups are encrypted and filtered by your NextDNS profile again.",
                     on ? "settings delete global private_dns_mode; settings delete global private_dns_specifier"
                        : "settings put global private_dns_specifier " + NextDnsStats.profile(this) + ".dns.nextdns.io; settings put global private_dns_mode hostname");
@@ -167,7 +197,7 @@ public class SettingsActivity extends Activity {
         toggle("Show greeting", null, U.P_GREET, true);
         action("Your name", () -> prefs.getString(U.P_NAME, ""), this::editName);
         action("Show hidden apps again", () -> hiddenCount() + " hidden", this::unhideAll);
-        action("Projector settings", () -> "Picture, keystone, 3D, sound", () -> Apps.start(this, new Intent(Settings.ACTION_SETTINGS)));
+        action("TV settings", () -> "Picture, keystone, 3D, sound", () -> Apps.start(this, new Intent(Settings.ACTION_SETTINGS)));
         action("About", () -> "Version " + version() + "  ·  ad-free home for your XGIMI", null);
     }
 
@@ -200,7 +230,7 @@ public class SettingsActivity extends Activity {
         row.setPadding(U.s(18), U.s(13), U.s(18), U.s(13));
         row.setFocusable(true);
         row.setFocusableInTouchMode(true);
-        row.setBackground(U.round(0x0DFFFFFF, 14));
+        row.setBackground(U.round(V.darkMode ? 0x0DFFFFFF : 0x0A000000, 14));
         LinearLayout texts = U.col(this);
         TextView tt = U.text(this, title, 16, 0xFFFFFFFF, U.MED);
         texts.addView(tt);
@@ -216,9 +246,61 @@ public class SettingsActivity extends Activity {
 
     private void focusStyle(final View row, final TextView value) {
         row.setOnFocusChangeListener((v, has) -> {
-            v.setBackground(has ? U.ring(0x24FFFFFF, accent, 2, 14) : U.round(0x0DFFFFFF, 14));
-            if (value != null) value.setTextColor(has ? 0xFFFFFFFF : 0xB3FFFFFF);
+            v.setBackground(has
+                    ? U.ring(V.darkMode ? 0x24FFFFFF : 0x0A000000, accent, 2, 14)
+                    : U.round(V.darkMode ? 0x0DFFFFFF : 0x0A000000, 14));
+            if (value != null) value.setTextColor(V.textColor(this, has ? 0xFFFFFFFF : 0xB3FFFFFF));
+            v.animate().cancel();
+            v.animate().scaleX(has ? 1.015f : 1f).scaleY(has ? 1.015f : 1f)
+                    .translationX(has ? -U.f(2) : 0).setDuration(130).start();
+            if (has) v.post(() -> scrollToFocusedRow(row));
         });
+    }
+
+    private void scrollToFocusedRow(View row) {
+        int top = row.getTop();
+        int bottom = top + row.getHeight();
+        int scrollTop = settingsScroll.getScrollY();
+        int scrollBottom = scrollTop + settingsScroll.getHeight();
+        int margin = U.s(28);
+        if (top < scrollTop + margin) settingsScroll.smoothScrollTo(0, Math.max(0, top - margin));
+        else if (bottom > scrollBottom - margin) {
+            settingsScroll.smoothScrollTo(0, bottom - settingsScroll.getHeight() + margin);
+        }
+    }
+
+    private void slider(String title, String key, int max, int initial) {
+        final LinearLayout row = rowBase(title, null);
+        final SeekBar slider = new SeekBar(this);
+        slider.setMax(max);
+        slider.setProgress(prefs.getInt(key, initial));
+        slider.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
+        slider.setThumbTintList(android.content.res.ColorStateList.valueOf(accent));
+        row.addView(slider, new LinearLayout.LayoutParams(0, U.s(36), 1f));
+        final TextView value = U.text(this, "", 13, 0xB3FFFFFF, U.MED);
+        row.addView(value, U.llp(U.s(42), U.WRAP, 12, 0, 0, 0));
+        Runnable refresh = () -> value.setText(slider.getProgress() + "/" + max);
+        refreshers.add(refresh);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                refresh.run();
+                if (fromUser) prefs.edit().putInt(key, progress).apply();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        row.setFocusable(false);
+        row.setFocusableInTouchMode(false);
+        slider.setOnFocusChangeListener((view, has) -> {
+            row.setBackground(has
+                    ? U.ring(V.darkMode ? 0x24FFFFFF : 0x0A000000, accent, 2, 14)
+                    : U.round(V.darkMode ? 0x0DFFFFFF : 0x0A000000, 14));
+            row.animate().cancel();
+            row.animate().scaleX(has ? 1.015f : 1f).scaleY(has ? 1.015f : 1f)
+                    .translationX(has ? -U.f(2) : 0).setDuration(130).start();
+            if (has) row.post(() -> scrollToFocusedRow(row));
+        });
+        refresh.run();
     }
 
     private void choice(String title, final String key, final int def, final int[] values, final String[] labels) {
@@ -260,8 +342,8 @@ public class SettingsActivity extends Activity {
         row.addView(track, U.llp(U.s(44), U.s(24), 16, 0, 0, 0));
         final Runnable refresh = () -> {
             boolean on = prefs.getBoolean(key, def);
-            sw.setBackground(U.round(on ? accent : 0x40FFFFFF, 12));
-            knob.setBackground(U.round(0xFFFFFFFF, 9));
+            sw.setBackground(U.round(on ? accent : V.darkMode ? 0x40FFFFFF : 0x26000000, 12));
+            knob.setBackground(U.round(V.darkMode ? 0xFFFFFFFF : V.TEXT, 9));
             knob.setTranslationX(on ? U.f(20) : 0);
         };
         refreshers.add(refresh);
@@ -269,6 +351,7 @@ public class SettingsActivity extends Activity {
         row.setOnClickListener(v -> {
             prefs.edit().putBoolean(key, !prefs.getBoolean(key, def)).apply();
             refresh.run();
+            if ("dark_mode".equals(key)) recreate();
         });
         refresh.run();
     }
@@ -304,7 +387,7 @@ public class SettingsActivity extends Activity {
         return r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName);
     }
 
-    /** Asks first, then runs the shell command on the projector itself (through its network-debugging port). */
+    /** Asks first, then runs the shell command on the TV itself (through its network-debugging port). */
     private void confirmRun(String title, String message, final String cmd) {
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(title)
@@ -317,7 +400,7 @@ public class SettingsActivity extends Activity {
                             if (out == null) {
                                 Toast.makeText(this, "waiting".equals(AdbLocal.state)
                                         ? "Allow the network debugging prompt on screen, then try again"
-                                        : "Couldn't reach the projector's debugging port. Turn on network debugging in Developer options.",
+                                        : "Couldn't reach the TV's debugging port. Turn on network debugging in Developer options.",
                                         Toast.LENGTH_LONG).show();
                             } else {
                                 Toast.makeText(this, "Done", Toast.LENGTH_SHORT).show();
@@ -429,7 +512,7 @@ public class SettingsActivity extends Activity {
         for (final Scene s : Scene.scan(this)) {
             i++;
             final boolean has = s.video != null;
-            final LinearLayout row = rowBase(s.name, has ? null : "Not copied to the projector yet");
+            final LinearLayout row = rowBase(s.name, has ? null : "Not copied to the TV yet");
             ImageView thumb = new ImageView(this);
             thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
             Ui.rounded(thumb, 6);
@@ -649,6 +732,12 @@ public class SettingsActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_ICON_PACK_FILE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                stageIconPack(data.getData());
+            }
+            return;
+        }
         if (requestCode != REQUEST_YT_IMPORT || resultCode != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) {
@@ -659,6 +748,163 @@ public class SettingsActivity extends Activity {
             final int n = YouTube.importFile(getApplicationContext(), uri);
             U.MAIN.post(() -> finishYtImport(n, null));
         });
+    }
+
+    private void chooseIconPack() {
+        Toast.makeText(this, "Checking installed icon packs\u2026", Toast.LENGTH_SHORT).show();
+        U.IO.execute(() -> {
+            List<IconPacks.Pack> packs = IconPacks.available(getApplicationContext());
+            U.MAIN.post(() -> showIconPackMenu(packs));
+        });
+    }
+
+    private void showIconPackMenu(List<IconPacks.Pack> packs) {
+        String[] items = new String[packs.size() + 3];
+        items[0] = "System icons";
+        for (int i = 0; i < packs.size(); i++) items[i + 1] = packs.get(i).label;
+        items[packs.size() + 1] = "Install APK from file";
+        items[packs.size() + 2] = "Download APK from URL";
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Icon pack")
+                .setItems(items, (dialog, which) -> {
+                    if (which == 0) {
+                        U.prefs(this).edit().putString(IconPacks.PREF_PACK, "").apply();
+                        Toast.makeText(this, "Using system icons", Toast.LENGTH_SHORT).show();
+                    } else if (which <= packs.size()) {
+                        IconPacks.Pack pack = packs.get(which - 1);
+                        U.prefs(this).edit().putString(IconPacks.PREF_PACK, pack.packageName).apply();
+                        Toast.makeText(this, "Icon pack set: " + pack.label, Toast.LENGTH_SHORT).show();
+                    } else if (which == packs.size() + 1) {
+                        openIconPackPicker();
+                    } else {
+                        enterIconPackUrl();
+                    }
+                    for (Runnable r : refreshers) r.run();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void openIconPackPicker() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("application/vnd.android.package-archive");
+        try {
+            startActivityForResult(pick, REQUEST_ICON_PACK_FILE);
+        } catch (ActivityNotFoundException e) {
+            pick.setType("*/*");
+            try {
+                startActivityForResult(Intent.createChooser(pick, "Choose icon-pack APK"), REQUEST_ICON_PACK_FILE);
+            } catch (ActivityNotFoundException noPicker) {
+                Toast.makeText(this, "No file picker is available", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void enterIconPackUrl() {
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setHint("https://.../icon-pack.apk");
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Download icon-pack APK")
+                .setMessage("Paste a direct HTTPS APK link, including a GitHub release asset link.")
+                .setView(input)
+                .setPositiveButton("Download", (dialog, which) -> {
+                    String url = input.getText().toString().trim();
+                    if (TextUtils.isEmpty(url)) {
+                        Toast.makeText(this, "Enter a download link", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    beginIconPackDownload(url);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void beginIconPackDownload(String url) {
+        if (!IconPackInstaller.canInstall(this)) {
+            U.prefs(this).edit().putString("pending_icon_pack_url", url).apply();
+            requestIconPackInstallPermission();
+            return;
+        }
+        Toast.makeText(this, "Downloading icon pack\u2026", Toast.LENGTH_SHORT).show();
+        U.IO.execute(() -> {
+            try {
+                File apk = IconPackInstaller.download(getApplicationContext(), url);
+                U.MAIN.post(() -> installIconPackApk(apk));
+            } catch (Exception e) {
+                U.MAIN.post(() -> Toast.makeText(this, "Couldn't download icon pack: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private void stageIconPack(Uri uri) {
+        Toast.makeText(this, "Preparing icon pack\u2026", Toast.LENGTH_SHORT).show();
+        U.IO.execute(() -> {
+            try {
+                InputStream source = getContentResolver().openInputStream(uri);
+                if (source == null) throw new java.io.IOException("The selected file couldn't be opened");
+                File apk = IconPackInstaller.stage(getApplicationContext(), source);
+                U.MAIN.post(() -> installIconPackApk(apk));
+            } catch (Exception e) {
+                U.MAIN.post(() -> Toast.makeText(this, "Couldn't read icon-pack APK: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private void installIconPackApk(File apk) {
+        if (!IconPackInstaller.canInstall(this)) {
+            U.prefs(this).edit().putString("pending_icon_pack_apk", apk.getAbsolutePath()).apply();
+            requestIconPackInstallPermission();
+            return;
+        }
+        Toast.makeText(this, "Opening Android's installer\u2026", Toast.LENGTH_SHORT).show();
+        U.IO.execute(() -> {
+            try {
+                IconPackInstaller.install(getApplicationContext(), apk);
+            } catch (Exception e) {
+                apk.delete();
+                U.MAIN.post(() -> Toast.makeText(this, "Couldn't start APK install: " + e.getMessage(),
+                        Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private void requestIconPackInstallPermission() {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Allow icon-pack installation")
+                .setMessage("Android requires permission before Horizon can install an APK. You can review and confirm the install with Android afterward.")
+                .setPositiveButton("Open settings", (dialog, which) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (ActivityNotFoundException e) {
+                        Toast.makeText(this, "Open Android settings and allow installs for Horizon", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Cancel", (dialog, which) -> {
+                    String apkPath = prefs.getString("pending_icon_pack_apk", null);
+                    prefs.edit().remove("pending_icon_pack_apk").remove("pending_icon_pack_url").apply();
+                    if (!TextUtils.isEmpty(apkPath)) new File(apkPath).delete();
+                })
+                .show();
+    }
+
+    private void resumePendingIconInstall() {
+        if (!IconPackInstaller.canInstall(this)) return;
+        String apkPath = prefs.getString("pending_icon_pack_apk", null);
+        if (!TextUtils.isEmpty(apkPath)) {
+            prefs.edit().remove("pending_icon_pack_apk").apply();
+            installIconPackApk(new File(apkPath));
+            return;
+        }
+        String url = prefs.getString("pending_icon_pack_url", null);
+        if (!TextUtils.isEmpty(url)) {
+            prefs.edit().remove("pending_icon_pack_url").apply();
+            beginIconPackDownload(url);
+        }
     }
 
     private void finishYtImport(int count, String path) {

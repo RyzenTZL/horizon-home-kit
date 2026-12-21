@@ -1,8 +1,8 @@
 # Horizon Home Kit
 
-An ad-free home screen for Android TV / Google TV / projectors, built around **Nuvio**, with a full **Live TV guide**. It also includes my Nuvio setup, ad blocking and speed tweaks, and a runbook so **Claude sets it all up for you**.
+An ad-free home screen for Android TV / Google TV devices, built around **Nuvio**, with a full **Live TV guide**. It also includes my Nuvio setup, ad blocking and speed tweaks, and a runbook so **Claude sets it all up for you**.
 
-Built on an XGIMI Horizon S Max (Android TV 11, 1.7 GB RAM). It should work on any Android TV 8+ box or projector.
+Tested on an XGIMI Horizon S Max (Android TV 11, 1.7 GB RAM). It should work on Android TV 8+ devices.
 
 ![Home](screenshots/01-home.png)
 
@@ -26,6 +26,7 @@ https://github.com/jyotiprakash101/horizon-home-kit/raw/main/screenshots/horizon
 - **Continue watching** from Nuvio, with time left and "done by 10:32 PM".
 - **Streaming services** row (Netflix, Prime Video, Apple TV, Hulu, AMC+, Crave…). Each opens a Nuvio-powered page: big title art, then the service's Top 10 and its popular and new movies and series. Picking a title opens it in Nuvio.
 - **Your apps** row (Nuvio, YouTube, Prime Video, JioHotstar…) plus All apps.
+- **Customisation:** icon packs, blur strength and style, theme accents, and dark/light mode.
 - **📺 Live TV guide**, TiviMate-style:
   - Big live preview at the top; filter by country, category, language and source.
   - Full screen with channel up/down and a see-through guide.
@@ -90,6 +91,6 @@ Not affiliated with XGIMI, Google, Nuvio or any streaming service. The kit hosts
 
 ## Troubleshooting
 
-- **`'Projector' is not recognized…` / `syntax is incorrect` / `Can't reach the projector at .`** — your `config.bat` lost its formatting (usually from editing it in a chat or a word processor). Delete it and run `setup-config.bat`.
+- **`find-projector.bat` fails / `syntax is incorrect` / `Can't reach the device at .`** — your `config.bat` lost its formatting (usually from editing it in a chat or a word processor). Delete it and run `setup-config.bat`.
 - **Mi Box S 2nd gen / Chromecast with Google TV / other Android 11+ devices** — turn on Developer options (Settings → System → About → click *Android TV OS build* 7 times), then Developer options → *Wireless debugging* → on, and run `pair-device.bat`. The port can change after a restart; just run it again.
 - **"Unauthorized"** — accept the *Allow debugging* prompt on the TV (tick *Always allow*).

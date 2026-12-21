@@ -900,7 +900,7 @@ public class GuideActivity extends Activity {
                     uri = u; break;
                 }
                 if (uri == null) continue;
-                int capH = hgt > 1088 ? 0 : hgt; // the projector is 1080p: skip 4K variants
+                int capH = hgt > 1088 ? 0 : hgt; // Keep previews capped at 1080p to avoid decoding 4K streams on the TV.
                 if (capH > bestH || (capH == bestH && bw > bestBw)) { bestH = capH; bestBw = bw; bestUri = uri; }
             }
             if (bestUri == null) return new String[] {finalUrl, null};

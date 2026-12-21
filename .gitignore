@@ -1,4 +1,4 @@
-# private: your keys and the projector backups never go in git
+# private: your keys and the TV backups never go in git
 windows/config.bat
 windows/backup/
 windows/platform-tools/

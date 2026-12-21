@@ -87,7 +87,7 @@ final class U {
         TextView t = new TextView(c);
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, f(size));
-        t.setTextColor(color);
+        t.setTextColor(V.textColor(c, color));
         int w = tf == THIN || tf == LIGHT ? 300 : tf == MED ? 600 : tf == BOLD ? 800 : tf == COND ? 700 : 450;
         t.setTypeface(V.font(c, w));
         t.setIncludeFontPadding(false);

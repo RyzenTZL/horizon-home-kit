@@ -25,8 +25,8 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 
 /**
- * Talks to the projector's own network-debugging port (127.0.0.1:5555) so Home can run a shell
- * command like "dumpsys meminfo" with shell rights, without a PC. The first time, the projector
+ * Talks to the TV's own network-debugging port (127.0.0.1:5555) so Home can run a shell
+ * command like "dumpsys meminfo" with shell rights, without a PC. The first time, the TV
  * shows "Allow network debugging?" once; choose Always allow with the remote.
  */
 final class AdbLocal {

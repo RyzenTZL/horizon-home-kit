@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * What is using the projector's memory, from "dumpsys meminfo" (needs the DUMP permission,
+ * What is using the TV's memory, from "dumpsys meminfo" (needs the DUMP permission,
  * granted once over adb). Processes of one app are added together. Cached for 20 s.
  */
 final class MemStats {
