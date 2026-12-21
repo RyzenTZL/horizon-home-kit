@@ -54,6 +54,7 @@ import java.util.Locale;
 public class HomeActivity extends Activity implements SharedPreferences.OnSharedPreferenceChangeListener {
     private static float EDGE = 64;
     private static final long HERO_TITLE_SCROLL_DELAY_MS = 5000L;
+    private static final long YOUTUBE_REFRESH_MS = 5 * 60_000L;
     /** Cap backdrop decoding at 1280 px to limit memory use on TV hardware. */
     static final int WALL_W = 1280;
 
@@ -103,6 +104,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     // state
     private boolean ambient, started, coldStart = true, swallowUp, receiversOn;
     private final Runnable tvReload = () -> { if (started) loadNuvio(false); };
+    private final Runnable youtubeRefreshTick = new Runnable() {
+        @Override public void run() {
+            if (!started) return;
+            if (YouTube.rowEnabled(getApplicationContext())) loadNuvio(false);
+            U.MAIN.postDelayed(this, YOUTUBE_REFRESH_MS);
+        }
+    };
     private long lastInput = System.currentTimeMillis();
     private ConnectivityManager.NetworkCallback netCb;
     private View gifHost;
@@ -159,6 +167,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         U.MAIN.postDelayed(idleTick, 10000);
         U.MAIN.removeCallbacks(memTick);
         U.MAIN.post(memTick);
+        U.MAIN.removeCallbacks(youtubeRefreshTick);
+        U.MAIN.postDelayed(youtubeRefreshTick, YOUTUBE_REFRESH_MS);
     }
 
     @Override protected void onResume() {
@@ -174,6 +184,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         stopGif();
         U.MAIN.removeCallbacks(idleTick);
         U.MAIN.removeCallbacks(memTick);
+        U.MAIN.removeCallbacks(youtubeRefreshTick);
         unregisterReceivers();
         if (ambient) exitAmbient(false);
     }
@@ -1403,7 +1414,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         nuvioAt = System.currentTimeMillis();
         final boolean fill = prefs.getBoolean(U.P_HERO_FILL, true);
         final boolean netflix = prefs.getBoolean(U.P_CW_NETFLIX, true);
-        final boolean needYt = forceYt || yt == null || System.currentTimeMillis() - ytAt > 10 * 60_000L;
+        final boolean needYt = forceYt || yt == null || System.currentTimeMillis() - ytAt > YOUTUBE_REFRESH_MS;
         U.IO.execute(() -> {
             final Nuvio.Result r = Nuvio.load(getApplicationContext(), fill, netflix);
             U.MAIN.post(() -> {

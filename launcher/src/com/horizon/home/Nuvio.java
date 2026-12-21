@@ -304,9 +304,13 @@ final class Nuvio {
     }
 
     static String duration(long ms) {
-        long m = ms / 60000;
-        if (m < 60) return m + "m";
-        return (m / 60) + "h " + (m % 60) + "m";
+        long minutes = Math.max(0, (ms + 30_000L) / 60_000L);
+        if (minutes < 60) return minutes + (minutes == 1 ? "min" : "mins");
+        long hours = minutes / 60L;
+        long remainingMinutes = minutes % 60L;
+        return hours + (hours == 1 ? "hr" : "hrs")
+                + (remainingMinutes == 0 ? "" : " " + remainingMinutes
+                + (remainingMinutes == 1 ? "min" : "mins"));
     }
 
     /** Open the title in its app (Nuvio), falling back to just opening the app. */

@@ -42,7 +42,7 @@ import java.util.regex.Pattern;
  * Combines two zero-login sources:
  *  1) Public YouTube channel Atom RSS feeds (for new uploads from subscribed channels),
  *     configurable by channel ID (UC...), @handle, channel URL, or Google Takeout CSV.
- *     Video metadata is checked to exclude Shorts and provide runtimes.
+ *     Video metadata is checked to exclude Shorts and livestreams and provide runtimes.
  *  2) Android TV PreviewPrograms published by SmartTube, official YouTube TV, or
  *     TizenTube Cobalt (including bridge apps like TubeRows).
  *
@@ -51,7 +51,7 @@ import java.util.regex.Pattern;
  */
 final class YouTube {
     private static final String TAG = "HorizonYT";
-    private static final long RSS_TTL_MS = 30 * 60_000L;
+    private static final long RSS_TTL_MS = 5 * 60_000L;
     private static final int MAX_PER_CHANNEL = 6;
     private static final int MAX_TOTAL = 20;
 
@@ -110,10 +110,12 @@ final class YouTube {
 
     private static final class VideoMetadata {
         final boolean isShort;
+        final boolean isLive;
         final long durationMs;
 
-        VideoMetadata(boolean isShort, long durationMs) {
+        VideoMetadata(boolean isShort, boolean isLive, long durationMs) {
             this.isShort = isShort;
+            this.isLive = isLive;
             this.durationMs = durationMs;
         }
     }
@@ -125,6 +127,7 @@ final class YouTube {
         int channelsConfigured;
         int channelsFailed;
         int shortsFiltered;
+        int livestreamsFiltered;
         int metadataFailed;
     }
 
@@ -352,6 +355,10 @@ final class YouTube {
                 r.shortsFiltered++;
                 continue;
             }
+            if (metadata.isLive) {
+                r.livestreamsFiltered++;
+                continue;
+            }
             v.durationMs = metadata.durationMs;
             r.videos.add(v);
         }
@@ -409,8 +416,13 @@ final class YouTube {
             cache = Img.file(c, "yt_video_meta:" + videoId);
             if (cache.exists()) {
                 String[] parts = readFile(cache).trim().split("\\|");
-                if (parts.length == 2 && ("short".equals(parts[0]) || "video".equals(parts[0]))) {
-                    return new VideoMetadata("short".equals(parts[0]), parseLong(parts[1]));
+                if (parts.length == 3
+                        && ("short".equals(parts[0]) || "video".equals(parts[0]))
+                        && ("live".equals(parts[2]) || "regular".equals(parts[2]))) {
+                    return new VideoMetadata(
+                            "short".equals(parts[0]),
+                            "live".equals(parts[2]),
+                            parseLong(parts[1]));
                 }
             }
         } catch (Exception e) {
@@ -429,10 +441,12 @@ final class YouTube {
             boolean isShort = containsTrueShortsFlag(details)
                     || containsTrueShortsFlag(microformat)
                     || containsShortsPlayer(overlays);
-            VideoMetadata metadata = new VideoMetadata(isShort, seconds * 1000L);
+            boolean isLive = containsLiveBroadcast(details) || containsLiveBroadcast(microformat);
+            VideoMetadata metadata = new VideoMetadata(isShort, isLive, seconds * 1000L);
             if (cache != null) {
                 try (FileOutputStream os = new FileOutputStream(cache)) {
-                    os.write(((isShort ? "short" : "video") + "|" + metadata.durationMs).getBytes("UTF-8"));
+                    os.write(((isShort ? "short" : "video") + "|" + metadata.durationMs
+                            + "|" + (isLive ? "live" : "regular")).getBytes("UTF-8"));
                 } catch (Exception e) {
                     Log.w(TAG, "Saving video metadata cache: " + videoId, e);
                 }
@@ -509,6 +523,31 @@ final class YouTube {
         return false;
     }
 
+    private static boolean containsLiveBroadcast(Object value) {
+        if (value instanceof JSONObject) {
+            JSONObject object = (JSONObject) value;
+            java.util.Iterator<String> keys = object.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                Object child = object.opt(key);
+                if ("isLiveContent".equals(key) && Boolean.TRUE.equals(child)) return true;
+                if ("isLiveNow".equals(key) && Boolean.TRUE.equals(child)) return true;
+                if ("liveBroadcastDetails".equals(key) && child instanceof JSONObject) return true;
+                if ("liveBroadcastContent".equals(key) && child instanceof String) {
+                    String status = ((String) child).toLowerCase(Locale.ROOT);
+                    if ("live".equals(status) || "upcoming".equals(status)) return true;
+                }
+                if (containsLiveBroadcast(child)) return true;
+            }
+        } else if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            for (int i = 0; i < array.length(); i++) {
+                if (containsLiveBroadcast(array.opt(i))) return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean containsShortsPlayer(Object value) {
         if (value instanceof JSONObject) {
             JSONObject object = (JSONObject) value;
@@ -537,12 +576,7 @@ final class YouTube {
 
     private static String videoDuration(long durationMs) {
         if (durationMs <= 0) return "";
-        long minutes = (durationMs + 30_000L) / 60_000L;
-        if (minutes < 60) return minutes + (minutes == 1 ? " min" : " mins");
-        long hours = minutes / 60L;
-        long remainingMinutes = minutes % 60L;
-        return hours + (hours == 1 ? " hr" : " hrs")
-                + (remainingMinutes == 0 ? "" : " " + remainingMinutes + " mins");
+        return Nuvio.duration(durationMs);
     }
 
     private static String resolveChannelId(Context c, String raw) {
