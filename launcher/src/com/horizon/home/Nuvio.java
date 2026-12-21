@@ -257,6 +257,7 @@ final class Nuvio {
         it.intentUri = get(c, "intent_uri");
         it.durationMs = getLong(c, "duration_millis");
         it.positionMs = getLong(c, "last_playback_position_millis");
+        if (watchNext) Log.i("HZWN", it.pkg + " dur=" + it.durationMs + " pos=" + it.positionMs);
         it.posterAspect = getLong(c, "poster_art_aspect_ratio");
         String rd = get(c, "release_date");
         if (rd != null && rd.length() >= 4) it.year = rd.substring(0, 4);
