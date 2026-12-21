@@ -158,6 +158,7 @@ public class SettingsActivity extends Activity {
         action("Install Live TV in Nuvio", () -> "Adds the addon with the TV GUIDE link to the Nuvio profile in use", this::installLiveTv);
 
         section("GENERAL");
+        action("Nuvio app", () -> U.NUVIO, this::nextNuvio);
         choice("Ambient mode after", U.P_AMBIENT_MIN, 3,
                 new int[] {0, 1, 3, 5, 10, 20}, new String[] {"Never", "1 minute", "3 minutes", "5 minutes", "10 minutes", "20 minutes"});
         toggle("Show greeting", null, U.P_GREET, true);
@@ -165,6 +166,20 @@ public class SettingsActivity extends Activity {
         action("Show hidden apps again", () -> hiddenCount() + " hidden", this::unhideAll);
         action("Projector settings", () -> "Picture, keystone, 3D, sound", () -> Apps.start(this, new Intent(Settings.ACTION_SETTINGS)));
         action("About", () -> "Version " + version() + "  ·  ad-free home for your XGIMI", null);
+    }
+
+    /** Cycle through the installed Nuvio builds (any package starting with com.nuvio). */
+    private void nextNuvio() {
+        List<String> found = new ArrayList<>();
+        for (android.content.pm.ApplicationInfo ai : getPackageManager().getInstalledApplications(0))
+            if (ai.packageName.startsWith("com.nuvio")) found.add(ai.packageName);
+        if (found.isEmpty()) {
+            Toast.makeText(this, "No Nuvio app found", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        java.util.Collections.sort(found);
+        U.NUVIO = found.get((found.indexOf(U.NUVIO) + 1) % found.size());
+        prefs.edit().putString("nuvio_pkg", U.NUVIO).apply();
     }
 
     private void installLiveTv() {
