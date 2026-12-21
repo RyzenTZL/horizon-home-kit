@@ -189,7 +189,7 @@ final class V {
         if (v instanceof TextView) {
             TextView t = (TextView) v;
             Object dim = t.getTag(R_DIM);
-            t.setTextColor(textColor(c, dim != null ? U.alpha(color, (Float) dim) : color));
+            t.setTextColor(textColor(t.getContext(), dim != null ? U.alpha(color, (Float) dim) : color));
         } else if (v instanceof Icon) {
             ((Icon) v).setColor(color);
         } else if (v instanceof ViewGroup) {
